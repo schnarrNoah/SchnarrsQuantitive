@@ -43,7 +43,7 @@ def _print_banner():
             else f"Ungültiger Lizenzkey — Oberfläche nicht verfügbar."
         )
         print(f"{_RED}  {msg}")
-        print(f"  Einen Key kaufen: https://quantprojects.io/license{_RESET}\n")
+        print(f"  Lizenzkey: noch nicht verfügbar{_RESET}\n")
 
 
 def run_pipeline(*, headless: bool = False):
@@ -144,7 +144,7 @@ def run_view():
             else "Ungültiger Lizenzkey — Oberfläche nicht verfügbar."
         )
         print(f"{_RED}  {msg}")
-        print(f"  Einen Key kaufen: https://quantprojects.io/license{_RESET}\n")
+        print(f"  Lizenzkey: noch nicht verfügbar{_RESET}\n")
         return
 
     from src.view.webviewer_v3 import VisualizerV3
