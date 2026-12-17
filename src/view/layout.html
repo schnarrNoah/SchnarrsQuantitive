@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        {%metas%}
+        <title>Schnarr Capital Systems</title>
+        <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Inter:wght@300;400;700&family=Playfair+Display:wght@400;500&display=swap" rel="stylesheet">
+        <link rel="stylesheet" href="assets/style.css">
+        {%favicon%}
+        {%css%}
+    </head>
+    <body>
+        <header>
+            <div class="brand">
+                <h1 class="brand-title">SCS</h1>
+            </div>
+            <span id="connection-dot" class="connection-dot connection-dot--on" title="Terminal verbunden"></span>
+        </header>
+
+        <div class="container">
+            {%app_entry%}
+        </div>
+
+        <footer>
+            {%config%}
+            {%scripts%}
+            {%renderer%}
+        </footer>
+        <script>
+            document.addEventListener('wheel', function(e) {
+                if (e.target.closest('#chart-graph')) {
+                    e.preventDefault();
+                }
+            }, { passive: false });
+        </script>
+    </body>
+</html>

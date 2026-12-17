@@ -1,0 +1,4 @@
+label: "Bearish Candle"
+group: price_structure
+expr: "asset.is_bearish()"
+params: {}

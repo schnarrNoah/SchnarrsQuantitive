@@ -1,0 +1,1174 @@
+/* ================================================================
+   Schnarr Capital Systems — Bloomberg Dense Theme
+   Background:  #080b0d
+   Surface:     #0f1215
+   Border:      #1e2228
+   Text:        #c9cdd4
+   Amber:       #f18e00
+   Green:       #3dd68c
+   Red:         #e05c5c
+================================================================ */
+
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&display=swap');
+
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    font-family: 'JetBrains Mono', 'Courier New', monospace;
+    background: #080b0d;
+    color: #c9cdd4;
+    font-size: 13px;
+    line-height: 1.3;
+}
+
+/* ── Connection Dot ──────────────────────────── */
+.connection-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    cursor: default;
+    transition: background-color 0.4s ease;
+}
+.connection-dot--on {
+    background: #3dd68c;
+    box-shadow: 0 0 0 0 rgba(61, 214, 140, 0.5);
+    animation: dot-pulse 2.4s ease-out infinite;
+}
+.connection-dot--off {
+    background: #e05c5c;
+    box-shadow: none;
+    animation: none;
+}
+@keyframes dot-pulse {
+    0%   { box-shadow: 0 0 0 0   rgba(61, 214, 140, 0.5); }
+    60%  { box-shadow: 0 0 0 8px rgba(61, 214, 140, 0);   }
+    100% { box-shadow: 0 0 0 0   rgba(61, 214, 140, 0);   }
+}
+
+/* ── Header / Brand ──────────────────────────── */
+/* Direct-child-of-body-Selektor (statt bare "header") — v4 nutzt
+   dmc.AppShellHeader, das selbst als <header>-Element rendert
+   (.mantine-AppShell-header, tief in .container verschachtelt). Ein
+   ungescopter "header{}"-Selektor traf beide und liess den Live-
+   Branding-Header aus layout.html mit dem AppShell-Header kollidieren. */
+body > header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 24px 9px;
+    background: #080b0d;
+    border-bottom: 1px solid #1e2228;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+}
+
+.brand-title {
+    margin: 1.4rem;
+    font-family: 'Playfair Display', 'Georgia', serif;
+    font-size: 3.2rem;
+    font-weight: 500;
+    color: #b8bcc8;
+    letter-spacing: 0.05em;
+    line-height: 1;
+}
+
+.scs-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    min-height: 60vh;
+    text-align: center;
+}
+
+.scs-placeholder-mark {
+    font-family: 'Playfair Display', 'Georgia', serif;
+    font-size: 7rem;
+    font-weight: 500;
+    color: #3a3a3a;
+    letter-spacing: 0.08em;
+    line-height: 1;
+}
+
+.scs-placeholder-message {
+    margin-top: 12px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: #666666;
+    letter-spacing: 0.08em;
+}
+
+/* ── Validation Verdict Banner ───────────────── */
+.val-verdict-banner {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 9px 14px;
+    background: #0a0d0f;
+    border-bottom: 1px solid #1e2228;
+}
+.val-verdict-badge {
+    font-size: 0.92rem;
+    font-weight: 700;
+    letter-spacing: 0.10em;
+    text-transform: uppercase;
+    padding: 3px 14px;
+    border: 1px solid;
+    flex-shrink: 0;
+}
+.vvb-pass { color: #3dd68c; border-color: #3dd68c; }
+.vvb-warn { color: #f18e00; border-color: #f18e00; }
+.vvb-fail { color: #e05c5c; border-color: #e05c5c; }
+.val-verdict-meta {
+    font-size: 0.60rem;
+    color: #3a4558;
+    letter-spacing: 0.04em;
+}
+
+/* ── Gate Card Grid ──────────────────────────── */
+.gate-grid {
+    display: flex;
+    border-bottom: 1px solid #1e2228;
+}
+.gate-card {
+    flex: 1;
+    padding: 7px 12px 6px;
+    border-right: 1px solid #1e2228;
+    background: #0a0d0f;
+}
+.gate-card:last-child { border-right: none; }
+.gate-card-title {
+    font-size: 0.52rem;
+    font-weight: 700;
+    color: #444c5c;
+    text-transform: uppercase;
+    letter-spacing: 0.10em;
+    margin-bottom: 5px;
+}
+.gate-card-status {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+.gate-card-checks {
+    display: flex;
+    gap: 4px;
+    margin: 4px 0 3px;
+}
+
+/* ── Param Update Block ──────────────────────── */
+.param-update-block {
+    padding: 7px 14px;
+    background: #060a10;
+    border-left: 2px solid #00aaff;
+    border-bottom: 1px solid #1e2228;
+}
+.param-update-label {
+    font-size: 0.52rem;
+    color: #00aaff;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    margin-bottom: 3px;
+    opacity: 0.7;
+}
+.param-update-code {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #00aaff;
+    font-family: 'JetBrains Mono', monospace;
+    letter-spacing: 0.02em;
+}
+
+/* ── Gate System (legacy, kept for dots) ─────── */
+.gate-panel {
+    padding: 8px 10px 6px;
+    background: #0a0d0f;
+}
+
+.gate-row {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    height: 28px;
+    border-bottom: 1px solid #141820;
+}
+.gate-row:last-child { border-bottom: none; }
+
+.gate-num {
+    font-size: 0.52rem;
+    color: #2a3040;
+    letter-spacing: 0.06em;
+    width: 44px;
+    flex-shrink: 0;
+}
+
+.gate-name {
+    font-size: 0.60rem;
+    font-weight: 700;
+    color: #555e70;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    width: 200px;
+    flex-shrink: 0;
+}
+
+.gate-checks {
+    display: flex;
+    gap: 3px;
+    flex: 1;
+    align-items: center;
+}
+
+.gate-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+.gate-dot-pass { background: #3dd68c; }
+.gate-dot-warn { background: #f18e00; }
+.gate-dot-fail { background: #e05c5c; }
+.gate-dot-na   { background: #1e2228; }
+
+.gate-status {
+    font-size: 0.56rem;
+    font-weight: 700;
+    letter-spacing: 0.10em;
+    text-transform: uppercase;
+    width: 100px;
+    text-align: right;
+    flex-shrink: 0;
+}
+.gate-pass { color: #3dd68c; }
+.gate-warn { color: #f18e00; }
+.gate-fail { color: #e05c5c; }
+.gate-na   { color: #2a3040; }
+
+.gate-verdict-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 0 2px;
+    border-top: 1px solid #1e2228;
+    margin-top: 6px;
+}
+
+.gate-verdict-badge {
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.10em;
+    text-transform: uppercase;
+    padding: 2px 10px;
+    border: 1px solid;
+}
+.gvb-pass { color: #3dd68c; border-color: #3dd68c; }
+.gvb-warn { color: #f18e00; border-color: #f18e00; }
+.gvb-fail { color: #e05c5c; border-color: #e05c5c; }
+
+.gate-verdict-meta {
+    font-size: 0.58rem;
+    color: #2a3040;
+    letter-spacing: 0.04em;
+}
+
+/* ── Action Queue ────────────────────────────── */
+.action-queue {
+    padding: 0;
+    border-bottom: 1px solid #1e2228;
+}
+
+.action-queue-label {
+    font-size: 0.52rem;
+    color: #2a3040;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    padding: 5px 14px 4px;
+    border-bottom: 1px solid #141820;
+    background: #080b0d;
+}
+
+.action-item {
+    display: flex;
+    gap: 0;
+    border-bottom: 1px solid #141820;
+    border-left: 2px solid;
+    background: #090c0e;
+    padding: 5px 12px;
+    align-items: flex-start;
+}
+.action-item:last-child { border-bottom: none; }
+
+.action-item-crit { border-left-color: #e05c5c; }
+.action-item-warn { border-left-color: #f18e00; }
+.action-item-pass { border-left-color: #3dd68c; background: #080b0d; }
+
+.action-sev {
+    font-size: 0.54rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    width: 72px;
+    flex-shrink: 0;
+    padding-top: 1px;
+}
+.asev-crit { color: #e05c5c; }
+.asev-warn { color: #f18e00; }
+.asev-pass { color: #3dd68c; }
+
+.action-body { flex: 1; min-width: 0; }
+
+.action-title {
+    font-size: 0.64rem;
+    font-weight: 700;
+    color: #c9cdd4;
+    letter-spacing: 0.02em;
+    margin-bottom: 3px;
+}
+
+.action-metrics {
+    font-size: 0.58rem;
+    color: #3a4558;
+    letter-spacing: 0.04em;
+    margin-bottom: 4px;
+}
+
+.action-fix {
+    font-size: 0.60rem;
+    color: #888;
+    letter-spacing: 0.02em;
+    padding-left: 8px;
+    border-left: 1px solid #1e2228;
+}
+
+.action-fix-arrow {
+    color: #f18e00;
+    margin-right: 4px;
+}
+
+/* ── Validation Legend ───────────────────────── */
+.vl-legend {
+    border-top: 1px solid #1a1f2a;
+    background: #060809;
+    padding: 10px 14px 12px;
+}
+
+.vl-header {
+    font-size: 0.50rem;
+    color: #2a3040;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    margin-bottom: 8px;
+}
+
+.vl-body {
+    display: flex;
+    gap: 0;
+    align-items: flex-start;
+}
+
+.vl-gate-row {
+    display: flex;
+    gap: 0;
+    align-items: flex-start;
+    flex: 1;
+}
+
+.vl-gate-col {
+    flex: 1;
+    min-width: 0;
+}
+
+.vl-gate-title {
+    font-size: 0.50rem;
+    color: #3a4455;
+    text-transform: uppercase;
+    letter-spacing: 0.10em;
+    margin-bottom: 5px;
+}
+
+.vl-check {
+    display: flex;
+    align-items: baseline;
+    margin-bottom: 3px;
+    line-height: 1.3;
+}
+
+.vl-check-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.60rem;
+    color: #8b949e;
+    white-space: nowrap;
+}
+
+.vl-check-desc {
+    font-size: 0.57rem;
+    color: #3a4455;
+    white-space: nowrap;
+}
+
+.vl-divider {
+    width: 1px;
+    background: #1a1f2a;
+    margin: 0 14px;
+    align-self: stretch;
+    min-height: 60px;
+}
+
+.vl-verdict-col {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 200px;
+}
+
+.vl-verdict-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.vl-badge {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.55rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    padding: 1px 5px;
+    border-radius: 2px;
+    white-space: nowrap;
+}
+
+.vl-badge-pass { color: #3dd68c; border: 1px solid #1e3d2a; background: #0d1f15; }
+.vl-badge-warn { color: #f18e00; border: 1px solid #3d2e0d; background: #1f1708; }
+.vl-badge-fail { color: #e05c5c; border: 1px solid #3d1515; background: #1f0a0a; }
+
+.vl-badge-desc {
+    font-size: 0.55rem;
+    color: #3a4455;
+}
+
+/* ── Grid-Utilities (Zoom/Resize-robust) ──────────────────────
+   minmax(0, ...) statt reinem 1fr/fr-Anteil: Grid-Items haben per
+   Default min-width:auto (analog zu Flex), duerfen also nicht unter
+   ihre Content-Breite schrumpfen - das verursacht Clipping bei
+   Browser-Zoom oder schmalem Fenster. minmax(0, ...) hebt das auf,
+   EINMAL auf der Spalte deklariert statt auf jedem Kind einzeln. */
+.v3-body-grid {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    height: calc(100vh - 43px);
+}
+
+.chart-row-grid {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 16px;
+}
+
+/* ── Container ───────────────────────────────── */
+.container {
+    padding: 0;
+    max-width: 100%;
+    margin: 0;
+}
+
+/* ── Nav-Bar ─────────────────────────────────── */
+.nav-bar {
+    display: flex;
+    align-items: stretch;
+    background: #0a0d0f;
+    border-bottom: 1px solid #1e2228;
+    height: 28px;
+}
+
+.main-tabs { flex: 1; }
+
+#tabs-nav { height: 28px !important; }
+
+.tab {
+    background: #0a0d0f !important;
+    border: none !important;
+    border-right: 1px solid #1e2228 !important;
+    color: #444c5c !important;
+    padding: 0 12px !important;
+    font-size: 0.62rem !important;
+    font-family: 'JetBrains Mono', monospace !important;
+    letter-spacing: 0.1em !important;
+    text-transform: uppercase !important;
+    border-radius: 0 !important;
+    height: 28px !important;
+    line-height: 28px !important;
+}
+
+.tab--selected {
+    background: #0f1215 !important;
+    color: #f18e00 !important;
+    border-top: 1px solid #f18e00 !important;
+    border-bottom: 1px solid #0f1215 !important;
+}
+
+.tab:hover { color: #888 !important; background: #0d1013 !important; }
+
+.docs-btn {
+    background: transparent;
+    border: none;
+    border-left: 1px solid #1e2228;
+    color: #2a3040;
+    padding: 0 12px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.58rem;
+    letter-spacing: 0.1em;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 0.1s;
+    text-transform: uppercase;
+}
+.docs-btn:hover { color: #f18e00; }
+
+/* ── V3 Funnel-Nav + Tab-Buttons (RESEARCH→CODE→…, ANALYSE/TRADES/…) ──
+   Beide Button-Reihen kommen aus Dash mit inline style= (Farbe/Border
+   je nach aktivem Mode/Tab) — die Klasse ergänzt nur das, was inline
+   nicht abbildbar ist: Hover, Press-Feedback, weiche Übergänge beim
+   Wechsel der inline gesetzten Farbe/Border. !important nötig weil
+   inline style= sonst jede Klassen-Regel schlägt (gleiches Muster wie
+   .tab:hover oben — kein neuer Präzedenzfall, nur konsequent fortgesetzt). */
+.v3-mode-btn,
+.v3-tab-btn {
+    transition: color 140ms ease, border-color 140ms ease,
+                background-color 140ms ease, transform 120ms ease-out;
+}
+.v3-mode-btn:hover  { color: #c9cdd4 !important; border-color: #55627a !important; }
+.v3-tab-btn:hover   { color: #c9cdd4 !important; }
+.v3-mode-btn:active,
+.v3-tab-btn:active  { transform: scale(0.97); }
+
+/* Aktiver Button behält seine Akzentfarbe auch im Hover — sonst dimmt
+   der :hover-Regel oben (höhere Spezifität) ausgerechnet die Stufe,
+   auf der man gerade steht. Hex fest statt Variable: muss exakt die
+   Inline-Werte aus _MODE_BTN_ACTIVE/_TAB_BTN_ACTIVE (webviewer_v3.py)
+   treffen. */
+.v3-mode-btn--active:hover { color: #4caf7d !important; border-color: #4caf7d !important; }
+.v3-tab-btn--active:hover  { color: #f18e00 !important; }
+
+/* ── V3 Sidebar-Items (WALLET/STRATEGIES/LIVE-LEGS/…) ─────────────────
+   Ein Selektor über den Container statt className an jedem Button:
+   #v3-sidebar-content wird pro Modus komplett neu gerendert (WALLET-
+   Liste, DEV-Dateiliste, LIVE-Legs, RESEARCH-Hypothesen, …), alle als
+   einfache html.Button mit SIDEBAR_ITEM_STYLE/-_CHILD/-_ACTIVE (siehe
+   chart_builder.py). Klein-Icons (×-Löschen, +-Neu) sind bewusst
+   ausgenommen (.v3-icon-btn) — volle Row-Hover/Press passt nicht auf
+   18×18px-Buttons. */
+#v3-sidebar-content button:not(.v3-icon-btn) {
+    transition: color 120ms ease, background-color 120ms ease, transform 100ms ease-out;
+}
+#v3-sidebar-content button:not(.v3-icon-btn):hover {
+    color: #c9cdd4 !important;
+    background: #0d1013 !important;
+}
+#v3-sidebar-content button:not(.v3-icon-btn):active { transform: scale(0.98); }
+
+/* ── KPI Bar (compact single row) ────────────── */
+.kpi-bar {
+    display: flex;
+    border-bottom: 1px solid #1e2228;
+    background: #0a0d0f;
+}
+
+.kpi-cell {
+    flex: 1;
+    padding: 4px 10px;
+    border-right: 1px solid #1e2228;
+    min-width: 0;
+}
+.kpi-cell:last-child { border-right: none; }
+
+.kpi-label {
+    font-size: 0.60rem;
+    color: #f18e00;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+    margin-bottom: 1px;
+}
+
+.kpi-value {
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: #c9cdd4;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.kpi-pos { color: #3dd68c !important; }
+.kpi-neg { color: #e05c5c !important; }
+.kpi-neu { color: #c9cdd4 !important; }
+
+/* ── Strategy Header ─────────────────────────── */
+.strat-header {
+    font-size: 0.6rem;
+    font-weight: 700;
+    color: #f18e00;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    padding: 3px 8px;
+    background: #0c0f11;
+    border-bottom: 1px solid #1e2228;
+    border-left: 2px solid #f18e00;
+}
+
+/* ── Section Label ───────────────────────────── */
+.section-label {
+    font-size: 0.55rem;
+    color: #2a3040;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    padding: 6px 8px 3px;
+    border-bottom: 1px solid #141820;
+    background: #080b0d;
+}
+
+/* ── Metric Cards (legacy, used in WFO/MC) ───── */
+.metric-container {
+    display: flex;
+    gap: 0;
+    border-bottom: 1px solid #1e2228;
+}
+
+.metric-card {
+    flex: 1;
+    background: #0a0d0f;
+    padding: 5px 8px;
+    border-right: 1px solid #1e2228;
+}
+.metric-card:last-child { border-right: none; }
+
+.metric-label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.60rem;
+    color: #f18e00;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    margin-bottom: 2px;
+    font-weight: 700;
+}
+
+.metric-value {
+    font-size: 0.92rem;
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+    color: #c9cdd4;
+}
+
+.neutral-val { color: #c9cdd4 !important; }
+.profit-pos  { color: #3dd68c !important; }
+.profit-neg  { color: #e05c5c !important; }
+
+/* ── Tooltip ─────────────────────────────────── */
+.metric-info {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 1px solid #1e2228;
+    background: #0f1215;
+    color: #2a3040;
+    font-size: 0.5rem;
+    cursor: help;
+    flex-shrink: 0;
+    transition: border-color 0.1s, color 0.1s;
+    letter-spacing: 0;
+    text-transform: none;
+}
+.metric-info:hover { border-color: #f18e00; color: #f18e00; }
+
+.metric-tooltip {
+    display: none;
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%);
+    min-width: 180px;
+    max-width: 260px;
+    background: #0f1215;
+    border: 1px solid #1e2228;
+    border-left: 2px solid #f18e00;
+    color: #c9cdd4;
+    font-size: 0.65rem;
+    line-height: 1.5;
+    padding: 6px 8px;
+    text-transform: none;
+    letter-spacing: 0;
+    white-space: normal;
+    z-index: 9999;
+    pointer-events: none;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.7);
+    font-weight: normal;
+}
+.metric-tooltip::after {
+    content: "";
+    position: absolute;
+    top: 100%; left: 50%;
+    transform: translateX(-50%);
+    border: 4px solid transparent;
+    border-top-color: #1e2228;
+}
+.metric-info:hover .metric-tooltip { display: block; }
+
+/* ── Strategy Section (WFO / MC) ─────────────── */
+.strategy-section { margin-bottom: 0; border-bottom: 1px solid #1e2228; }
+.strategy-title {
+    font-size: 0.6rem;
+    font-weight: 700;
+    color: #f18e00;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    padding: 3px 8px;
+    background: #0c0f11;
+    border-bottom: 1px solid #1e2228;
+    border-left: 2px solid #f18e00;
+}
+
+/* ── Interpret Block ─────────────────────────── */
+.interpret-block {
+    background: #0a0d0f;
+    border-top: 1px solid #1e2228;
+    padding: 3px 10px;
+    font-size: 0.62rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 16px;
+}
+
+/* ── Trade Control Bar ───────────────────────── */
+.trade-ctrl {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    background: #0a0d0f;
+    border-bottom: 1px solid #1e2228;
+}
+
+/* ── Chart Panel ─────────────────────────────── */
+#chart-panel { border-bottom: 1px solid #1e2228; }
+
+
+/* ── WFO Table ───────────────────────────────── */
+.wfo-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+    color: #c9cdd4;
+}
+.wfo-table th {
+    background: #0f1215;
+    color: #f18e00;
+    font-weight: 600;
+    padding: 4px 8px;
+    text-align: left;
+    border-bottom: 1px solid #1e2228;
+    font-size: 0.58rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+.wfo-table td {
+    padding: 3px 8px;
+    border-bottom: 1px solid #141820;
+    font-family: 'JetBrains Mono', monospace;
+}
+.wfo-table tr:hover td { background: #0d1013; }
+
+/* ── Docs Panel ──────────────────────────────── */
+.docs-panel {
+    position: fixed;
+    top: 0; right: 0;
+    width: 880px;
+    height: 100vh;
+    background: #0a0d0f;
+    border-left: 1px solid #1e2228;
+    z-index: 1000;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: -8px 0 32px rgba(0,0,0,0.8);
+    /* translateX(100%) statt display:none — schiebt das Panel exakt um
+       seine eigene Breite nach rechts raus, unabhängig von width-
+       Änderungen. pointer-events blockt Klicks während es draussen ist,
+       display bleibt immer flex (sonst kein transform zum Animieren). */
+    transform: translateX(0);
+    transition: transform 260ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.docs-panel-hidden {
+    transform: translateX(100%);
+    pointer-events: none;
+}
+
+.docs-panel-header {
+    flex-shrink: 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: stretch;
+    background: #0f1215;
+    border-bottom: 1px solid #1e2228;
+    height: 32px;
+}
+
+.docs-nav {
+    display: flex;
+    align-items: stretch;
+    flex: 1;
+}
+
+.doc-tab {
+    background: transparent;
+    border: none;
+    border-right: 1px solid #1e2228;
+    color: #3a4455;
+    padding: 0 14px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.58rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: color 0.1s, border-top 0.1s;
+    white-space: nowrap;
+    border-top: 1px solid transparent;
+}
+.doc-tab:hover { color: #8b949e; }
+
+.doc-tab-active {
+    color: #f18e00;
+    border-top: 1px solid #f18e00;
+    background: #080b0d;
+}
+
+.docs-close-btn {
+    background: transparent;
+    border: none;
+    border-left: 1px solid #1e2228;
+    color: #3a4050;
+    padding: 0 12px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.58rem;
+    cursor: pointer;
+    letter-spacing: 0.05em;
+    transition: color 0.1s;
+    white-space: nowrap;
+}
+.docs-close-btn:hover { color: #e05c5c; }
+
+.docs-subtitle {
+    flex-shrink: 0;
+    padding: 5px 16px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.58rem;
+    color: #3a4455;
+    letter-spacing: 0.04em;
+    border-bottom: 1px solid #1e2228;
+    background: #0a0d0f;
+}
+
+.docs-iframe {
+    flex: 1;
+    width: 100%;
+    border: none;
+    background: #fff;
+}
+
+/* ── Strategy Columns (Overview parallel display) */
+.strat-cols-row {
+    display: flex;
+    border-bottom: 1px solid #1e2228;
+}
+.strat-col {
+    flex: 1;
+    min-width: 0;
+    border-right: 1px solid #1e2228;
+}
+.strat-col:last-child { border-right: none; }
+.strat-col-header {
+    font-size: 0.62rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    padding: 5px 10px;
+    background: #0c0f11;
+    border-bottom: 1px solid #1e2228;
+    border-top: 2px solid;
+}
+
+/* ── Big KPI Cards (Performance Tab) ────────── */
+.bkpi-row {
+    display: flex;
+    border-bottom: 1px solid #1e2228;
+    background: #0a0d0f;
+}
+.bkpi-card {
+    flex: 1;
+    padding: 10px 14px 8px;
+    border-right: 1px solid #1e2228;
+    min-width: 0;
+}
+.bkpi-card:last-child { border-right: none; }
+.bkpi-label {
+    font-size: 0.60rem;
+    color: #f18e00;
+    text-transform: uppercase;
+    letter-spacing: 0.10em;
+    margin-bottom: 4px;
+    white-space: nowrap;
+}
+.bkpi-value {
+    font-size: 1.65rem;
+    font-weight: 700;
+    color: #c9cdd4;
+    line-height: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.bkpi-sub {
+    font-size: 0.65rem;
+    color: #2a3040;
+    margin-top: 3px;
+    font-family: 'JetBrains Mono', monospace;
+    white-space: nowrap;
+}
+
+/* ── Verdict Banner (Validation Tab) ─────────── */
+.verdict-banner {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 14px;
+    background: #0a0d0f;
+    border-bottom: 1px solid #1e2228;
+}
+.verdict-label {
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    padding: 3px 12px;
+    border: 1px solid;
+}
+.verdict-pos  { color: #3dd68c; border-color: #3dd68c; }
+.verdict-neu  { color: #f18e00; border-color: #f18e00; }
+.verdict-neg  { color: #e05c5c; border-color: #e05c5c; }
+.verdict-meta {
+    font-size: 0.62rem;
+    color: #3a4558;
+    font-family: 'JetBrains Mono', monospace;
+    letter-spacing: 0.05em;
+}
+
+/* ── Trade Warnings (Performance Tab) ────────── */
+.trade-warn {
+    padding: 5px 10px;
+    font-size: 0.62rem;
+    font-family: 'JetBrains Mono', monospace;
+    letter-spacing: 0.04em;
+    border-left: 2px solid;
+}
+.trade-warn-crit { color: #e05c5c; border-color: #e05c5c; background: #0d0a0a; }
+.trade-warn-hint { color: #f18e00; border-color: #f18e00; background: #0d0c0a; }
+
+/* ── Dash Dropdown (dark theme) ──────────────── */
+.dash-dropdown,
+.Select,
+.Select.is-open,
+.Select.is-focused {
+    background: #0f1215 !important;
+    border-radius: 0 !important;
+}
+.Select-control {
+    background: #0f1215 !important;
+    border: 1px solid #1e2228 !important;
+    border-radius: 0 !important;
+    min-height: 28px !important;
+    height: 28px !important;
+    box-shadow: none !important;
+    cursor: pointer !important;
+}
+.Select-control:hover { border-color: #c8a84b !important; }
+.is-focused .Select-control,
+.is-focused:not(.is-open) > .Select-control {
+    border-color: #c8a84b !important;
+    box-shadow: none !important;
+}
+.Select-multi-value-wrapper,
+.Select-value,
+.Select-input {
+    background: transparent !important;
+}
+.Select-value-label,
+.Select-placeholder {
+    color: #c9cdd4 !important;
+    font-family: 'JetBrains Mono', monospace !important;
+    font-size: 0.68rem !important;
+    letter-spacing: 0.04em !important;
+    line-height: 28px !important;
+}
+.Select-placeholder { color: #3a4455 !important; }
+.Select-input > input {
+    background: transparent !important;
+    color: #c9cdd4 !important;
+    font-family: 'JetBrains Mono', monospace !important;
+    font-size: 0.68rem !important;
+    border: none !important;
+    outline: none !important;
+    padding: 0 !important;
+}
+.Select-arrow-zone { background: transparent !important; }
+.Select-arrow { border-top-color: #c8a84b !important; }
+.is-open > .Select-control .Select-arrow {
+    border-bottom-color: #c8a84b !important;
+    border-top-color: transparent !important;
+}
+.Select-clear-zone { color: #3a4455 !important; }
+.Select-clear-zone:hover { color: #e05c5c !important; }
+.Select-menu-outer {
+    background: #0f1215 !important;
+    border: 1px solid #1e2228 !important;
+    border-top: 1px solid #0a0d0f !important;
+    border-radius: 0 !important;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.7) !important;
+    z-index: 9999 !important;
+    margin-top: -1px !important;
+}
+.Select-menu { background: #0f1215 !important; }
+.Select-option {
+    background: #0f1215 !important;
+    color: #6b7280 !important;
+    font-family: 'JetBrains Mono', monospace !important;
+    font-size: 0.66rem !important;
+    letter-spacing: 0.03em !important;
+    padding: 7px 12px !important;
+    border-bottom: 1px solid #141820 !important;
+    cursor: pointer !important;
+}
+.Select-option:last-child { border-bottom: none !important; }
+.Select-option.is-focused { background: #141820 !important; color: #c9cdd4 !important; }
+.Select-option.is-selected { background: #0a0d10 !important; color: #c8a84b !important; }
+.Select-option:hover    { background: #141820 !important; color: #c9cdd4 !important; }
+.Select-noresults {
+    background: #0f1215 !important;
+    color: #3a4455 !important;
+    font-family: 'JetBrains Mono', monospace !important;
+    font-size: 0.66rem !important;
+    padding: 8px 12px !important;
+}
+.VirtualizedSelectFocusedOption { background: #141820 !important; }
+
+/* ── Strategy Radio (Global Selector) ────────── */
+.strat-radio-bar {
+    background: #0a0d0f;
+    border-bottom: 1px solid #1e2228;
+    padding: 4px 8px;
+    align-items: center;
+    gap: 4px;
+}
+.strat-radio label {
+    font-family: 'JetBrains Mono', monospace !important;
+    font-size: 0.6rem !important;
+    letter-spacing: 0.08em !important;
+    text-transform: uppercase !important;
+    color: #444c5c !important;
+    padding: 2px 10px !important;
+    border: 1px solid #1e2228 !important;
+    margin-right: 4px !important;
+    cursor: pointer !important;
+}
+.strat-radio label:has(input[type="radio"]:checked) {
+    color: #f18e00 !important;
+    border-color: #f18e00 !important;
+}
+.strat-radio input[type="radio"] { display: none !important; }
+
+/* ── Sticky Top Bar ──────────────────────────── */
+#sticky-top {
+    position: sticky;
+    top: 0;
+    z-index: 200;
+    background: #080b0d;
+}
+
+#top-banner {
+    transition: padding 0.22s ease;
+}
+#top-banner.banner-shrunk {
+    padding-top: 5px !important;
+    padding-bottom: 5px !important;
+}
+#top-banner.banner-shrunk .banner-title {
+    font-size: 11px !important;
+    transition: font-size 0.22s ease;
+}
+
+/* ── Sticky Equity (TRADES tab) ──────────────── */
+.equity-sticky {
+    position: sticky;
+    top: 69px; /* banner(41) + tabs(28) */
+    z-index: 50;
+    background: #0f0f0f;
+    border-bottom: 1px solid #1e2228;
+}
+
+/* ── Chart-Row (parallel charts, max 4) ──────── */
+.chart-row {
+    display: flex;
+    border-bottom: 1px solid #1e2228;
+    overflow: hidden;
+}
+.chart-col {
+    flex: 1;
+    min-width: 0;
+    border-right: 1px solid #1e2228;
+    overflow: hidden;
+}
+.chart-col:last-child { border-right: none; }
+.chart-col-2 { flex: 2; }
+.chart-col-3 { flex: 3; }
+.chart-col-label {
+    font-size: 0.55rem;
+    color: #2a3040;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    padding: 4px 8px 2px;
+    border-bottom: 1px solid #141820;
+    background: #080b0d;
+}
+
+/* ── LIVE-Tab: Symbol-Dropdown im Dark-Theme (M5) ─────────────────────────── */
+.live-symbol-dropdown .Select-control,
+.live-symbol-dropdown .Select-menu-outer {
+    background: #1a1a1a !important;
+    border-color: #2a2a2a !important;
+    color: #cccccc !important;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+}
+.live-symbol-dropdown .Select-value-label,
+.live-symbol-dropdown .Select-option {
+    color: #cccccc !important;
+    background: #1a1a1a;
+}
+.live-symbol-dropdown .Select-option.is-focused {
+    background: #2a2a2a !important;
+}
+.live-symbol-dropdown .Select-arrow {
+    border-top-color: #8a8a8a !important;
+}

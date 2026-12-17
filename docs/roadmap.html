@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Roadmap — QuantProjects</title>
+  <link rel="stylesheet" href="paper.css">
+</head>
+<body>
+<div class="paper">
+
+  <header class="title-block">
+    <span class="paper-label">QuantProjects · Roadmap</span>
+    <h1 class="paper-title">Roadmap</h1>
+    <p class="paper-subtitle">Feature-Status, offene Punkte und Prioritäten</p>
+    <div class="paper-meta">
+      <span>Prioritäten (bindend): Performance → Modularität → User Experience</span>
+    </div>
+  </header>
+
+
+  <!-- ─────────────────────────────────────── §1 ── -->
+  <h1>Performance Optimierungen</h1>
+
+  <table>
+    <thead><tr><th>Status</th><th>Feature</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>✓ Erledigt</td>
+        <td><strong>Numba Portfolio-Filter</strong> — <code>apply_signal_filter()</code> Python-Loop O(n×k) → <code>@njit</code> O(n×max_concurrent), NumPy-Slot-State statt Python-Objektliste</td>
+      </tr>
+      <tr>
+        <td>✓ Erledigt</td>
+        <td><strong>Polars <code>_apply_max_trades_per_day</code></strong> — Python-Loop + <code>to_list()</code> → <code>cum_sum().over("date")</code> vektorisiert</td>
+      </tr>
+      <tr>
+        <td>Offen</td>
+        <td><strong>SimParams NamedTuple</strong> — JIT-Simulator 30+ Einzelparameter → typisierter Container, Numba-kompatibel</td>
+      </tr>
+      <tr>
+        <td>Offen</td>
+        <td><strong>DuckDB Parquet-Loading</strong> — L0-Loader Zeitfilter-Pushdown direkt im Scanner, WFO-Aggregationen via DuckDB statt Polars</td>
+      </tr>
+    </tbody>
+  </table>
+
+
+  <!-- ─────────────────────────────────────── §2 ── -->
+  <h1>Erledigt</h1>
+
+  <table>
+    <thead><tr><th>Feature</th></tr></thead>
+    <tbody>
+      <tr><td>MTFProcessor, Sequence Builder, trigger_long/short, Break-Even, MAE/MFE</td></tr>
+      <tr><td>Walk-Forward + Optuna, Monte Carlo, Dashboard (alle Tabs)</td></tr>
+      <tr><td>Binance aggTrades Pipeline — Tick-Parquets in <code>data/</code></td></tr>
+      <tr><td>TickReader — on-the-fly Aggregation, delta-Spalte automatisch</td></tr>
+      <tr><td>Delta-Tools — <code>real_buy</code>, <code>real_sell</code>, CVD, Order Flow</td></tr>
+      <tr><td>Per-Strategie Session-Config — <code>session: null | "lo" | ["lo","ny"]</code> pro Strategie</td></tr>
+      <tr><td>Multi-Asset (P1) — Per-Asset Loop, strategy_configs, Asset-Dropdown</td></tr>
+      <tr><td>Trailing Stop — <code>trailing_stop(r)</code> via RiskManager, exit_reason=3</td></tr>
+      <tr><td>Partial-TP — <code>take_profit_partial(r, size)</code> via RiskManager, exit_reason=4</td></tr>
+      <tr><td>PARAMS-System — <code>Param(default, low, high, step, choices)</code>, MRO-Inheritance</td></tr>
+      <tr><td>Dashboard Redesign — 3 Tabs (OVERVIEW · TRADES · VALIDATION)</td></tr>
+      <tr><td>Signal Builder (<code>src/signals/builder.py</code>) — Fluent API, alle Strategien umgebaut</td></tr>
+      <tr><td>L3 Architektur — Asset/Session/Sequence in <code>src/signals/</code></td></tr>
+      <tr><td>Asset-Klasse (<code>src/signals/asset.py</code>) — universeller Accessor, kein <code>pl.col()</code> auf L4</td></tr>
+      <tr><td>Session-Klasse (<code>src/signals/session.py</code>) — Registry, first/prev, range_is_wide, idempotent</td></tr>
+      <tr><td>Sequence-Erweiterungen — <code>.or_()</code>, <code>.within_total()</code>, <code>at_least=</code></td></tr>
+      <tr><td><code>.on_timeframe()</code> auf Condition — HTF-Resolutions via group_by_dynamic + join_asof</td></tr>
+      <tr><td>VWAP — <code>vwap_daily()</code>, <code>vwap_std</code>, Bänder</td></tr>
+      <tr><td>Volume Profile — <code>volume_profile_daily()</code>, prev_day_vah/val/poc</td></tr>
+      <tr><td>Z-Score / Statistische Bänder — <code>Asset.zscore()</code>, Bänder, <code>is_ranging()</code></td></tr>
+      <tr><td>Hurst-Exponent — <code>Asset.hurst()</code>, <code>trending()</code>, <code>mean_reverting()</code></td></tr>
+      <tr><td>SwingDetector — kausal korrekt, <code>swept_high/low()</code>, <code>swing_sl()</code></td></tr>
+      <tr><td>SlippageModel — flat / linear_impact / sqrt_impact (Almgren-Chriss)</td></tr>
+      <tr><td>RiskManager — chainbare Methoden: break_even, trailing, partial_tp, stagnation, adverse_delta, kelly</td></tr>
+      <tr><td>Stagnation Exit (exit_reason=5) und Delta Adverse Exit (exit_reason=6)</td></tr>
+      <tr><td>Pareto-Optimierung — multi-criteria Optuna (Sharpe + Calmar)</td></tr>
+      <tr><td>Parameter-Sensitivität — OAT-Scan, Heatmap, Cliff-Edge-Erkennung + auto_refine</td></tr>
+      <tr><td>Absorptions-Conditions — <code>absorbed_sellers()</code> / <code>absorbed_buyers()</code></td></tr>
+      <tr><td>CVD-Conditions — <code>cvd_rising()</code> / <code>cvd_falling()</code></td></tr>
+      <tr><td>Cross-Asset Conditions — <code>aligned_bullish_with()</code> / <code>aligned_bearish_with()</code></td></tr>
+      <tr><td>Pipeline-Architektur — <code>src/core/pipeline/</code> (runner, config, context, formatter, loader, validator)</td></tr>
+      <tr><td>Logging-System — 3 rotierende Log-Dateien (pipeline/errors/strategy)</td></tr>
+      <tr><td>Error-Handling — <code>StrategyLoadError</code>, <code>AssetLoadError</code>, <code>ValidationError</code></td></tr>
+      <tr><td>Config-Validation — <code>_validate_config()</code>: Pflicht-Keys, Wertebereiche, wirft <code>PipelineConfigError</code></td></tr>
+      <tr><td>JIT-Guards — <code>run_simulation()</code>: Vorab-Validierung aller Inputs vor JIT-Aufruf</td></tr>
+      <tr><td>L2-Cache — Parquet-Cache mit konfigurierbarem GB-Budget (<code>cache.l2_max_gb</code>)</td></tr>
+      <tr><td>Candlestick-Patterns — alle Patterns auf Asset (Doji, Inside Bar, Engulfing, Pin Bar, 3WS, 3BC, Morning/Evening Star)</td></tr>
+      <tr><td>CandleReferenceAccessor — <code>highest_high_ref()</code> / <code>lowest_low_ref()</code></td></tr>
+      <tr><td>HMM Regime — <code>hmm_bull()</code>, <code>hmm_bear()</code>, <code>hmm_neutral()</code></td></tr>
+      <tr><td>Delta-Methoden auf Asset — <code>delta()</code>, <code>delta_ema()</code>, <code>delta_divergence_bull/bear()</code>, <code>real_buy/sell()</code></td></tr>
+      <tr><td>Struktur-Methoden auf Asset — <code>higher_high()</code>, <code>lower_low()</code>, <code>break_of_structure_bull/bear()</code></td></tr>
+      <tr><td>BTC/ETH Divergenz-Strategie, ZScore Mean Reversion, AAA Trade (Volume Profile + VWAP)</td></tr>
+    </tbody>
+  </table>
+
+
+  <!-- ─────────────────────────────────────── §3 ── -->
+  <h1>Offen</h1>
+
+  <h2>P2 — Strategie-Erweiterungen</h2>
+
+  <table>
+    <thead><tr><th>Feature</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Alle Strategien backtesten</strong> — auf echten Daten laufen lassen, Ergebnisse auswerten und OOS-Validierung dokumentieren</td></tr>
+    </tbody>
+  </table>
+
+  <h2>P4 — Strukturelle Market-Tools</h2>
+
+  <table>
+    <thead><tr><th>Feature</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Order Blocks (OB)</strong> — <code>ob_1min(lf)</code>, <code>ob_zones(lf)</code> analog zu FVG</td></tr>
+      <tr><td><strong><code>choch_bull/bear(lookback)</code></strong> — Change of Character</td></tr>
+    </tbody>
+  </table>
+
+  <h2>P5 — Traditionelle Märkte</h2>
+
+  <table>
+    <thead><tr><th>Feature</th><th>Notiz</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><strong><code>src/data/equity_ingest.py</code></strong> — OHLCV von Polygon/yfinance/Alpaca → Parquet</td>
+        <td>Architektur bereits kompatibel (TickReader erkennt OHLCV-Schema). Nur Ingestion fehlt.</td>
+      </tr>
+      <tr>
+        <td><strong>Delta-Tools graceful degradation</strong> ohne Bid/Ask-Split</td>
+        <td>Bereits implementiert — alle Delta-Methoden auf Asset geben False zurück bei OHLCV-only.</td>
+      </tr>
+    </tbody>
+  </table>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Strategy Reference — Parameter &amp; Trade-Log Handbuch</title>
+  <link rel="stylesheet" href="paper.css">
+</head>
+<body>
+<div class="paper">
+
+  <header class="title-block">
+    <span class="paper-label">QuantProjects · Technical Reference</span>
+    <h1 class="paper-title">Strategy Reference</h1>
+    <p class="paper-subtitle">Parameter, Trade-Log, Simulation &amp; Validierung</p>
+    <div class="paper-meta">
+      <span>src/simulation/executor.py</span>
+      <span class="sep">·</span>
+      <span>src/core/errors.py</span>
+      <span class="sep">·</span>
+      <span>Interne Dokumentation</span>
+    </div>
+  </header>
+
+  <div class="abstract">
+    Dieses Dokument erklärt alle Parameter die eine Strategie beeinflussen,
+    wie der Trade-Log gelesen und ausgewertet wird, und wie die drei
+    Validierungs-Gates im Dashboard interpretiert werden. Kein Tutorial — nur Referenz.
+  </div>
+
+
+  <!-- ─────────────────────────────────────── §0 ── -->
+  <h1>0 · Datenpipeline — Binance aggTrades</h1>
+
+  <h2>Ordnerstruktur</h2>
+
+  <pre><code>QuantProjects/
+  binance_csv/          ← neue CSVs hier ablegen
+    BTCUSDT/
+      BTCUSDT-aggTrades-2024-01.csv
+    ETHUSDT/
+      ETHUSDT-aggTrades-2025-01.csv
+  data/                 ← automatisch generierte Tick-Parquets
+    BTCUSDT/
+      2024-01.parquet
+    ETHUSDT/
+      2025-01.parquet</code></pre>
+
+  <p>
+    Beim Start von <code>Quant.py</code> wird <code>binance_csv/</code> automatisch geprüft.
+    Neue CSVs werden verarbeitet und danach gelöscht — kein manueller Eingriff nötig.
+  </p>
+
+  <pre><code>CSV ablegen → Quant.py starten → Parquet aktualisiert → CSV gelöscht → Backtest startet</code></pre>
+
+  <h2>Manuell ausführen</h2>
+
+  <pre><code>from src.data.ingest import BinanceTickManager
+
+mgr = BinanceTickManager()
+mgr.sync("BTCUSDT")      # einen Ticker verarbeiten
+mgr.sync_all()           # alle Ticker auf einmal
+mgr.status()             # Übersicht + Lücken-Check</code></pre>
+
+  <h2>Verarbeitungsregeln</h2>
+
+  <table>
+    <thead><tr><th>Situation</th><th>Verhalten</th></tr></thead>
+    <tbody>
+      <tr><td>Monat bereits als Parquet vorhanden</td><td>CSV wird übersprungen (kein Duplikat)</td></tr>
+      <tr><td>Aktueller Monat (unvollständig)</td><td>Parquet geschrieben, CSV bleibt erhalten</td></tr>
+      <tr><td>Vergangener Monat neu verarbeitet</td><td>Parquet geschrieben, CSV gelöscht</td></tr>
+      <tr><td>Lücke (Monat fehlt)</td><td><code>status()</code> meldet: <code>LÜCKEN: 2025-02 ← CSVs fehlen!</code></td></tr>
+    </tbody>
+  </table>
+
+  <h2>Tick-Schema</h2>
+
+  <table>
+    <thead><tr><th>Spalte</th><th>Typ</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>t</code></td><td>Datetime[ms]</td><td>Timestamp des Trades</td></tr>
+      <tr><td><code>price</code></td><td>Float32</td><td>Ausführungspreis</td></tr>
+      <tr><td><code>qty</code></td><td>Float32</td><td>Handelsmenge</td></tr>
+      <tr><td><code>is_buyer_maker</code></td><td>Bool</td><td><code>true</code> = Taker ist Verkäufer (Sell-Trade)</td></tr>
+    </tbody>
+  </table>
+
+  <p>
+    Daraus abgeleitet beim Laden: <code>o, h, l, c, v, buy_vol, sell_vol</code> (aggregiert zum konfigurierten Intervall).
+  </p>
+
+  <pre><code># buy_vol / sell_vol für Order-Flow-Imbalance:
+ofi = (buy_vol - sell_vol) / v   # positiv = Kaufdruck, negativ = Verkaufsdruck</code></pre>
+
+  <h2>Neuen Ticker hinzufügen</h2>
+  <ol>
+    <li>Ordner anlegen: <code>binance_csv/ETHUSDT/</code></li>
+    <li>CSVs hineinlegen: <code>ETHUSDT-aggTrades-YYYY-MM.csv</code></li>
+    <li><code>Quant.py</code> starten oder <code>mgr.sync("ETHUSDT")</code> aufrufen</li>
+    <li>Config anpassen: <code>primary_asset: "data/ETHUSDT"</code></li>
+  </ol>
+
+
+  <!-- ─────────────────────────────────────── §1 ── -->
+  <h1>1 · Simulator-Parameter</h1>
+
+  <p class="note">
+    Der Simulator wird über <code>run_simulation()</code> aus <code>src/simulation/executor.py</code> aufgerufen —
+    nicht direkt über <code>jit_simulator</code>. <code>run_simulation()</code> validiert alle Inputs einmalig
+    vor dem JIT-Aufruf und loggt Fehler nach <code>errors.log</code>.
+  </p>
+
+  <p>
+    Globale Parameter in <code>config.yaml</code> — pro Strategie via <code>configure_risk()</code> und PARAMS anpassbar.
+    Config-Validation (<code>_validate_config()</code>) läuft automatisch beim Import und wirft
+    <code>PipelineConfigError</code> bei ungültigen Werten — bevor die Pipeline startet.
+  </p>
+
+  <table>
+    <thead><tr><th>Parameter</th><th>Default</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>balance</code></td><td>—</td><td>Startkapital</td></tr>
+      <tr><td><code>risk_percent</code></td><td>—</td><td>Risiko pro Trade (0.02 = 2% des aktuellen Kapitals)</td></tr>
+      <tr><td><code>entry_fee_rate</code></td><td>0.0005</td><td>Taker-Fee auf Entry (0.05%)</td></tr>
+      <tr><td><code>exit_fee_rate</code></td><td>0.0005</td><td>Taker-Fee auf Exit (0.05%)</td></tr>
+      <tr><td><code>slippage</code></td><td>0.0001</td><td>Legacy-Flat-Slippage (wird durch <code>slippage_model</code> überschrieben)</td></tr>
+      <tr><td><code>max_trade_candles</code></td><td>390</td><td>Timeout: Force-Close nach N 1min-Kerzen (390 = 6.5h)</td></tr>
+      <tr><td><code>max_leverage</code></td><td>3.0</td><td>Maximaler Hebel (Notional als Vielfaches des Kapitals)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Slippage-Modell</h2>
+
+  <p>Drei Modelle — konfigurierbar in <code>config.yaml</code> unter <code>backtest.slippage_model</code>:</p>
+
+  <table>
+    <thead><tr><th>Modell</th><th>Formel</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>flat</code></td><td><code>slip = flat_rate</code></td><td>Pauschale — kein Bezug zu Trade-Größe oder Volumen. Konservative Untergrenze.</td></tr>
+      <tr><td><code>linear_impact</code></td><td><code>slip = spread + (order / vol) × impact</code></td><td>Realistisch für kleine bis mittlere Positionen.</td></tr>
+      <tr><td><code>sqrt_impact</code></td><td><code>slip = spread + √(order / vol) × impact</code></td><td>Almgren-Chriss — realistischer für große Orders (Markttiefe nimmt sub-linear ab).</td></tr>
+    </tbody>
+  </table>
+
+  <pre><code>backtest:
+  slippage_model:
+    model: "linear_impact"
+    spread_rate: 0.0005      # 0.05% Bid/Ask-Spread
+    impact_factor: 0.01      # Markttiefe-Koeffizient</code></pre>
+
+  <h2>Exit-Management — via configure_risk()</h2>
+
+  <p>Risk-Parameter werden in <code>configure_risk()</code> über den RiskManager gesetzt:</p>
+
+  <table>
+    <thead><tr><th>RiskManager-Methode</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>break_even_at(r)</code></td><td>SL auf Entry verschieben wenn N×R im Profit. 0 = deaktiviert.</td></tr>
+      <tr><td><code>trailing_stop(r)</code></td><td>SL folgt Best-Price mit N×R Abstand. Rückwärtsbewegung des SL ist niemals möglich.</td></tr>
+      <tr><td><code>take_profit_partial(r, size)</code></td><td>Teilschließung bei N×R — <code>size</code>-Anteil, Rest läuft weiter auf TP2.</td></tr>
+      <tr><td><code>exit_on_stagnation(bars)</code></td><td>Force-Exit wenn N Kerzen in Folge Close gegen Trade-Richtung schließen.</td></tr>
+      <tr><td><code>exit_on_adverse_delta(bars)</code></td><td>Force-Exit wenn N Kerzen Order-Flow gegen Trade-Richtung zeigt.</td></tr>
+      <tr><td><code>risk_per_trade_cap(usd)</code></td><td>Absoluter Dollar-Cap auf das Risiko pro Trade.</td></tr>
+    </tbody>
+  </table>
+
+  <pre><code>Break-Even (break_even_at(1.0)):
+  Entry=100, SL=90 (Risiko=10) → BE-Trigger bei High ≥ 110
+  → SL springt auf 100. Danach Low ≤ 100 → Exit ~0 PnL
+
+Trailing Stop (trailing_stop(1.0)):
+  Best-Price=120 → SL = 120 − 10×1.0 = 110 (wandert mit)
+  Best-Price=130 → SL = 120. SL rückwärts niemals.
+  Low ≤ SL → exit_reason=3
+
+Partial TP (take_profit_partial(1.0, 0.5)):
+  TP1 = Entry + Risiko×1.0 = 110
+  High ≥ 110 → 50% schließen (exit_reason=4)
+  SL automatisch auf Entry gesetzt
+  Restposition läuft auf TP2 (rrr×Risiko) weiter</code></pre>
+
+  <p class="note">
+    <strong>Kombinationsregel:</strong> <code>break_even_at</code> + <code>trailing_stop</code> gleichzeitig ist redundant —
+    Trailing macht dasselbe und mehr. <code>take_profit_partial</code> + <code>trailing_stop</code> kann sinnvoll
+    kombiniert werden (TP1 sichert Teilgewinn, Trailing schützt den Rest).
+  </p>
+
+
+  <!-- ─────────────────────────────────────── §2 ── -->
+  <h1>2 · Trade-Log</h1>
+
+  <p>
+    Nach jedem Backtest verfügbar als <code>pl.DataFrame</code> in <code>strategy.trade_log</code>.
+  </p>
+
+  <table>
+    <thead><tr><th>Spalte</th><th>Typ</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>entry_idx</code></td><td>int</td><td>Kerzen-Index des Entries</td></tr>
+      <tr><td><code>exit_idx</code></td><td>int</td><td>Kerzen-Index des Exits</td></tr>
+      <tr><td><code>direction</code></td><td>int</td><td><code>1</code> = Long, <code>-1</code> = Short</td></tr>
+      <tr><td><code>entry_price</code></td><td>float</td><td>Tatsächlicher Ausführungspreis (inkl. Slippage)</td></tr>
+      <tr><td><code>exit_price</code></td><td>float</td><td>Tatsächlicher Exit-Preis (inkl. Slippage)</td></tr>
+      <tr><td><code>exit_reason</code></td><td>int</td><td>Grund des Exits — siehe Tabelle unten</td></tr>
+      <tr><td><code>pnl</code></td><td>float</td><td>Netto-PnL nach Entry- und Exit-Fee</td></tr>
+      <tr><td><code>mae_r</code></td><td>float</td><td>Maximum Adverse Excursion in R (schlechtester unrealisierter Verlust)</td></tr>
+      <tr><td><code>mfe_r</code></td><td>float</td><td>Maximum Favorable Excursion in R (bester unrealisierter Gewinn)</td></tr>
+      <tr><td><code>sl_price</code></td><td>float</td><td>Stop-Loss-Preis zum Zeitpunkt des Entries</td></tr>
+      <tr><td><code>tp_price</code></td><td>float</td><td>Take-Profit-Preis zum Zeitpunkt des Entries</td></tr>
+      <tr><td><code>cost_notional</code></td><td>float</td><td>Absolute Kosten (Entry-Fee + Exit-Fee + Slippage) in USD</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Exit-Reason Codes</h2>
+
+  <table>
+    <thead><tr><th>Code</th><th>Bedeutung</th><th>PnL-Erwartung</th></tr></thead>
+    <tbody>
+      <tr><td><code>1</code></td><td><strong>TP</strong> — Take-Profit erreicht (voller TP oder TP2 nach Partial)</td><td>Positiv</td></tr>
+      <tr><td><code>-1</code></td><td><strong>SL</strong> — Stop-Loss getroffen, kein Break-Even</td><td>Negativ (= 1R Verlust + Fees)</td></tr>
+      <tr><td><code>0</code></td><td><strong>Timeout</strong> — Trade nach <code>max_trade_candles</code> force-closed</td><td>Variabel</td></tr>
+      <tr><td><code>2</code></td><td><strong>Break-Even</strong> — SL auf Entry verschoben, dann getroffen</td><td>~0 (nur Fees)</td></tr>
+      <tr><td><code>3</code></td><td><strong>Trailing Stop</strong> — Trailing-SL getroffen</td><td>Positiv (gesicherter Gewinn)</td></tr>
+      <tr><td><code>4</code></td><td><strong>Partial TP1</strong> — Teilposition bei N×R geschlossen</td><td>Positiv (Teilgewinn)</td></tr>
+      <tr><td><code>5</code></td><td><strong>Stagnation Exit</strong> — N Kerzen Close gegen Trade</td><td>Variabel (oft kleiner Verlust)</td></tr>
+      <tr><td><code>6</code></td><td><strong>Delta Adverse Exit</strong> — N Kerzen Order-Flow gegen Trade</td><td>Variabel</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Typische Auswertung</h2>
+
+  <pre><code>log = strategy.trade_log
+
+# Win-Rate
+win_rate = (log["exit_reason"] == 1).sum() / len(log)
+
+# Break-Even-Quote
+be_exits = (log["exit_reason"] == 2).sum()
+
+# Ø Verlust bei echten SL-Exits
+real_sl = log.filter(pl.col("exit_reason") == -1)["pnl"].mean()
+
+# Timeout-Quote (hohe Quote = kein klares Exit-Signal)
+timeout_rate = (log["exit_reason"] == 0).sum() / len(log)
+
+# Frühe Exits bei schlechtem Trade-Verhalten
+early_exits = log.filter(pl.col("exit_reason").is_in([5, 6]))</code></pre>
+
+
+  <!-- ─────────────────────────────────────── §3 ── -->
+  <h1>3 · Sequenz-Modellierung</h1>
+
+  <p>
+    <code>Sequence</code> erzwingt dass Bedingungen in der richtigen Reihenfolge auftreten.
+    Kontext-Filter (HTF-Richtung, Session) werden außerhalb der Sequenz per <code>&amp;</code> kombiniert.
+    Ereignisse (Sweep, FVG, BOS, Kerzenformation) gehören in <code>.then()</code>-Schritte.
+  </p>
+
+  <pre><code>from src.signals.sequence import Sequence
+
+signal = kontext &amp; (
+    Sequence()
+    .then(ereignis_1, within=50)   # Schritt 1 — innerhalb 50 Kerzen
+    .then(ereignis_2, within=20)   # Schritt 2 — innerhalb 20 Kerzen nach Schritt 1
+    .then(ereignis_3, within=5)    # Schritt 3 — innerhalb 5 Kerzen nach Schritt 2
+    .build()
+)</code></pre>
+
+  <p>
+    <code>within=N</code> ist das Zeitfenster zwischen dem vorherigen und diesem Schritt — nicht die Gesamtzeit.
+  </p>
+
+  <h2>Erweiterte Optionen</h2>
+
+  <pre><code>Sequence()
+.then(ereignis_1, within=30, at_least=2)  # frühestens 2, spätestens 30 Bars
+.or_(alternative_zu_1)                    # ODER-Alternative für den letzten Schritt
+.then(ereignis_2, within=10)
+.within_total(35)                         # Gesamtsequenz max 35 Bars
+.build()                                  # → Condition</code></pre>
+
+
+  <!-- ─────────────────────────────────────── §4 ── -->
+  <h1>4 · Multi-Timeframe</h1>
+
+  <p>
+    Es gibt drei Wege HTF-Daten einzubinden — mit unterschiedlicher Semantik:
+  </p>
+
+  <pre><code># Weg 1: asset.htf(tf) — nativer HTF, Auto-Dep (kein prepare_features nötig)
+asset.htf("1h").is_bullish()       # letzter abgeschlossener 1h-Candle grün?
+asset.htf("1h").rsi_above(50)      # RSI(14) auf nativen 1h-Closes &gt; 50?
+
+# Weg 2: .on_timeframe(tf) — EVENT-Aggregation
+# Semantisch: any(condition) über abgeschlossene tf-Periode
+asset.swept_low().on_timeframe("1h")         # Sweep in der letzten 1h?
+asset.breaks_above(level).on_timeframe("4h") # Breakout in der letzten 4h?
+
+# Weg 3: explizit in prepare_features()
+from src.indicators.mtf import MTFProcessor
+lf = MTFProcessor.resample(lf, "1h")         # → htf_1h_open/high/low/close/bull</code></pre>
+
+  <p class="note">
+    <strong>Wichtige Unterscheidung:</strong> <code>on_timeframe()</code> ist EVENT-Aggregation —
+    "hat diese Bedingung irgendwann in der letzten tf-Kerze True gewesen?" Für Indikatoren
+    (RSI, Kerzenpolarität) immer <code>asset.htf(tf).rsi_above()</code> / <code>asset.htf(tf).is_bullish()</code> verwenden.
+  </p>
+
+  <h2>Erzeugte Spalten (MTFProcessor)</h2>
+
+  <table>
+    <thead><tr><th>Spalte</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>htf_{tf}_open</code></td><td>Open des letzten abgeschlossenen HTF-Candles</td></tr>
+      <tr><td><code>htf_{tf}_high</code></td><td>High des letzten abgeschlossenen HTF-Candles</td></tr>
+      <tr><td><code>htf_{tf}_low</code></td><td>Low des letzten abgeschlossenen HTF-Candles</td></tr>
+      <tr><td><code>htf_{tf}_close</code></td><td>Close des letzten abgeschlossenen HTF-Candles</td></tr>
+      <tr><td><code>htf_{tf}_bull</code></td><td><code>True</code> wenn Close &gt; Open</td></tr>
+    </tbody>
+  </table>
+
+
+  <!-- ─────────────────────────────────────── §5 ── -->
+  <h1>5 · Validation-Dashboard</h1>
+
+  <p>
+    Der Validation-Tab zeigt eine dreistufige Einschätzung. Alle Werte entstehen nur wenn WFO in
+    <code>config.yaml</code> aktiviert ist. Das Gesamtverdikt ist immer das schlechteste Gate —
+    ein einziges KRITISCH zieht das Gesamtergebnis herunter.
+  </p>
+
+  <h2>Gate 1 — Statistischer Edge</h2>
+  <p>Beantwortet: <em>Ist die beobachtete Performance von Zufall unterscheidbar?</em></p>
+
+  <table>
+    <thead><tr><th>Check</th><th>Schwelle</th><th>Bedeutung</th></tr></thead>
+    <tbody>
+      <tr><td><code>p &lt; 0.05</code></td><td>p-Wert t-Test</td><td>Weniger als 5% Wahrscheinlichkeit dass der mittlere Trade-Return durch Zufall entstand. p = 0.3 = kein nachweisbarer Edge.</td></tr>
+      <tr><td><code>CI &gt; 0</code></td><td>Untere Grenze 95%-Sharpe-CI</td><td>Selbst im schlechten Szenario ist Sharpe noch positiv. CI [−0.1, +1.5] bedeutet: dieser Sharpe könnte Null sein.</td></tr>
+      <tr><td><code>|t| &gt; 2</code></td><td>t-Statistik</td><td>Daumenregel für statistische Signifikanz (entspricht p ≈ 0.05).</td></tr>
+    </tbody>
+  </table>
+
+  <pre><code>t = mean_return × √T / std_return
+p = erfc(|t| / √2)
+
+SE(Sharpe) = √((1 + Sharpe_daily² / 2) / T) × √252
+CI = Sharpe ± 1.96 × SE</code></pre>
+
+  <h2>Gate 2 — Robustheit</h2>
+  <p>Beantwortet: <em>Ist der gefundene Edge stabil oder Ergebnis von Überanpassung?</em></p>
+
+  <table>
+    <thead><tr><th>Check</th><th>Schwelle</th><th>Bedeutung</th></tr></thead>
+    <tbody>
+      <tr><td><code>DSR &gt; 0.5</code></td><td>Deflated Sharpe Ratio</td><td>Korrigiert IS-Sharpe für Multiple-Testing durch Optuna. DSR = 0.7 → 70% Wahrscheinlichkeit echter Edge. DSR = 0.2 → Overfitting-Verdacht.</td></tr>
+      <tr><td><code>PBO &lt; 0.3</code></td><td>Probability of Backtest Overfitting</td><td>Mit welcher Wahrscheinlichkeit verliert der IS-Gewinner OOS? PBO = 0.6 → verliert in 60% der Fälle.</td></tr>
+      <tr><td><code>Deg &lt; 1.5</code></td><td>IS/OOS-Degradation</td><td>Verhältnis IS-Sharpe zu OOS-Sharpe. 1.0 = keine Degradation. 3.0 = starkes Overfitting.</td></tr>
+    </tbody>
+  </table>
+
+  <pre><code>E[SR_max] = (1−γ) × Φ⁻¹(1 − 1/N) + γ × Φ⁻¹(1 − 1/(N·e))
+DSR = Φ((SR_IS − E[SR_max]) / SE(SR))</code></pre>
+
+  <h2>Gate 3 — Praxistauglichkeit</h2>
+  <p>Beantwortet: <em>Kann diese Strategie live eingesetzt werden?</em></p>
+
+  <table>
+    <thead><tr><th>Check</th><th>Schwelle</th><th>Bedeutung</th></tr></thead>
+    <tbody>
+      <tr><td><code>MTRL &lt; 12M</code></td><td>Min. Track Record Length</td><td>Wie viele Monate Live-Trading bis Edge mit 95% Konfidenz bestätigt ist. MTRL = 36M = unrealistisch langer Livetest.</td></tr>
+      <tr><td><code>Ruin &lt; 1%</code></td><td>MC Ruinwahrscheinlichkeit</td><td>Anteil der MC-Simulationen die zu Ruin führen. &gt; 5% = strukturelles Verlustrisiko.</td></tr>
+      <tr><td><code>OOS &gt; 0</code></td><td>Ø OOS-Sharpe</td><td>Einfachster Check: verdient die Strategie OOS überhaupt Geld?</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Typische Muster</h2>
+
+  <pre><code>Bild A — Echter Edge:
+  Gate 1: BESTANDEN  p = 0.02 · CI [+0.4, +1.6] · |t| = 2.8
+  Gate 2: BESTANDEN  DSR = 0.71 · PBO = 0.18 · Deg 1.2×
+  Gate 3: BESTANDEN  MTRL 9 Mon. · Ruin 0.2% · OOS +0.82
+  → Verdict: BEREIT
+
+Bild B — Overfitting:
+  Gate 1: BESTANDEN  p = 0.03
+  Gate 2: KRITISCH   DSR = 0.21 · PBO = 0.63 · Deg 3.4×
+  Gate 3: WARNUNG    OOS −0.12
+  → Verdict: NICHT BEREIT
+
+Bild C — Zu wenig Daten:
+  Gate 1: WARNUNG    p = 0.09 · CI [−0.1, +1.5] · |t| = 1.7
+  Gate 2: N/A        (kein WFO aktiv)
+  Gate 3: WARNUNG    MTRL 28 Mon.
+  → Verdict: ANPASSUNG NÖTIG</code></pre>
+
+
+  <!-- ─────────────────────────────────────── §6 ── -->
+  <h1>6 · Was gehört wohin</h1>
+
+  <table>
+    <thead><tr><th></th><th>Im Strategy-Code</th><th>In config.yaml</th></tr></thead>
+    <tbody>
+      <tr><td>Welcher Timeframe</td><td><code>tf = "1h"</code> in <code>logic()</code></td><td>Nie</td></tr>
+      <tr><td>Break-Even / Trailing</td><td><code>configure_risk()</code></td><td>Nie direkt</td></tr>
+      <tr><td>RRR</td><td><code>self.rrr</code> via PARAMS</td><td>Optional als Default</td></tr>
+      <tr><td>Globale Fees / Slippage</td><td>—</td><td><code>backtest:</code>-Sektion</td></tr>
+      <tr><td>Aktive Strategien</td><td>—</td><td><code>active_strategies:</code></td></tr>
+      <tr><td>Validierung / WFO</td><td>—</td><td><code>validation:</code>-Sektion</td></tr>
+    </tbody>
+  </table>
+
+
+  <!-- ─────────────────────────────────────── §7 ── -->
+  <h1>7 · Error-Typen</h1>
+
+  <table>
+    <thead><tr><th>Klasse</th><th>Wann geworfen</th></tr></thead>
+    <tbody>
+      <tr><td><code>PipelineConfigError</code></td><td><code>config.yaml</code> fehlt, ungültig oder inkonsistent — beim Import, vor Pipeline-Start</td></tr>
+      <tr><td><code>StrategyLoadError</code></td><td>Strategie-Datei konnte nicht importiert werden — Strategie wird übersprungen, Pipeline läuft weiter</td></tr>
+      <tr><td><code>AssetLoadError</code></td><td>Asset-Daten konnten nicht geladen werden (Parquet fehlt, Schema-Fehler)</td></tr>
+      <tr><td><code>ValidationError</code></td><td>Fehler während WFO/MC/Sensitivity — auch von <code>run_simulation()</code> bei ungültigen JIT-Inputs</td></tr>
+    </tbody>
+  </table>
+
+
+  <!-- ─────────────────────────────────────── §8 ── -->
+  <h1>8 · Logging &amp; Observability</h1>
+
+  <h2>Setup</h2>
+
+  <pre><code>from src.core.log import setup_logging, get_logger
+
+setup_logging()               # einmalig beim Start — idempotent
+setup_logging(debug=True)     # aktiviert DEBUG-Level
+
+log = get_logger("pipeline.runner")
+log = get_logger("strategy.my_strat")   # strategy.*-Prefix → auch in strategy.log</code></pre>
+
+  <h2>Log-Dateien</h2>
+
+  <p>Alle Dateien in <code>logs/</code>. Rotation: 2 MB × 5 Backups = max 10 MB pro Datei.</p>
+
+  <table>
+    <thead><tr><th>Datei</th><th>Level</th><th>Inhalt</th></tr></thead>
+    <tbody>
+      <tr><td><code>logs/pipeline.log</code></td><td>INFO+</td><td>Normaler Betrieb: Asset-Loads, Strategy-Starts, WFO-Splits, Cache-Events</td></tr>
+      <tr><td><code>logs/errors.log</code></td><td>WARNING+</td><td>Nur Probleme: übersprungene Strategien, Validation-Fehler, JIT-Crashes</td></tr>
+      <tr><td><code>logs/strategy.log</code></td><td>DEBUG+</td><td>Ausschließlich Logger mit Prefix <code>strategy.*</code></td></tr>
+    </tbody>
+  </table>
+
+  <h2>Logger-Namen</h2>
+
+  <table>
+    <thead><tr><th>Logger-Name</th><th>Modul</th></tr></thead>
+    <tbody>
+      <tr><td><code>pipeline.runner</code></td><td>Strategy-Laden, Asset-Runs</td></tr>
+      <tr><td><code>pipeline.loader</code></td><td>L0/L1/L2-Daten-Laden</td></tr>
+      <tr><td><code>pipeline.simulator</code></td><td>JIT-Wrapper (<code>run_simulation</code>)</td></tr>
+      <tr><td><code>pipeline.wfo</code></td><td>WFO-Splits, Task-Fehler</td></tr>
+      <tr><td><code>pipeline.optimizer</code></td><td>Optuna-Runs</td></tr>
+      <tr><td><code>pipeline.cache</code></td><td>Cache-Miss/-Hit/LRU-Eviction (DEBUG)</td></tr>
+      <tr><td><code>strategy.&lt;name&gt;</code></td><td>Jede Strategie-Instanz</td></tr>
+    </tbody>
+  </table>
+
+</div>
+</body>
+</html>

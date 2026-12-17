@@ -1,0 +1,5 @@
+label: "CVD-Imbalance {ratio}x"
+group: orderflow
+expr: "asset.cvd_imbalance(ratio={ratio})"
+params:
+  ratio: [1.0, 1.5, 2.0, 2.5]

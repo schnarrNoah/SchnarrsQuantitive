@@ -1,0 +1,4 @@
+label: "Bullish Candle"
+group: price_structure
+expr: "asset.is_bullish()"
+params: {}

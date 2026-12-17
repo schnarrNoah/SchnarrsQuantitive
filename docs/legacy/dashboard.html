@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard &amp; Validierung — Metriken &amp; Chart-Interpretation</title>
+  <link rel="stylesheet" href="paper.css">
+</head>
+<body>
+<div class="paper">
+
+  <header class="title-block">
+    <span class="paper-label">QuantProjects · Dashboard Guide</span>
+    <h1 class="paper-title">Dashboard &amp; Validierung</h1>
+    <p class="paper-subtitle">Metriken, Validierungs-Gates &amp; Chart-Interpretation</p>
+    <div class="paper-meta">
+      <span>src/validation/</span>
+      <span class="sep">·</span>
+      <span>src/view/</span>
+      <span class="sep">·</span>
+      <span>Interne Dokumentation</span>
+    </div>
+  </header>
+
+  <div class="abstract">
+    Dieses Dokument erklärt wie die Zahlen im Dashboard zu interpretieren sind —
+    welche Metriken aussagekräftig sind, was die Validierungs-Gates bedeuten
+    und wie die Charts in Optimizer-, Validation- und Sensitivity-Tab zu lesen sind.
+  </div>
+
+
+  <!-- ─────────────────────────────────────── §1 ── -->
+  <h1>1 · Validierung — Kennzahlen &amp; Gates</h1>
+
+  <h2>Die drei Gates</h2>
+  <p>
+    Drei Gates müssen bestanden sein bevor eine Strategie live geht. Das Gesamtverdikt entspricht immer
+    dem schwächsten Gate.
+  </p>
+
+  <table>
+    <thead><tr><th>Gate</th><th>Frage</th><th>Checks</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Gate 1</strong></td><td>Ist der Edge statistisch von Zufall unterscheidbar?</td><td>p &lt; 0.05 · CI &gt; 0 · |t| &gt; 2</td></tr>
+      <tr><td><strong>Gate 2</strong></td><td>Ist der Edge robust gegen Overfitting?</td><td>DSR &gt; 0.5 · PBO &lt; 0.3 · Deg &lt; 1.5</td></tr>
+      <tr><td><strong>Gate 3</strong></td><td>Kann die Strategie live eingesetzt werden?</td><td>MTRL &lt; 12M · Ruin &lt; 1% · OOS &gt; 0</td></tr>
+    </tbody>
+  </table>
+
+  <table>
+    <thead><tr><th>Verdikt</th><th>Bedeutung</th></tr></thead>
+    <tbody>
+      <tr><td><strong>BEREIT</strong></td><td>Alle drei Gates bestanden</td></tr>
+      <tr><td><strong>ANPASSUNG NÖTIG</strong></td><td>Mindestens ein Gate mit Warnung</td></tr>
+      <tr><td><strong>NICHT BEREIT</strong></td><td>Mindestens ein Gate kritisch gescheitert</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Grauzonen</h2>
+
+  <table>
+    <thead><tr><th>Wert</th><th>Bedeutung</th></tr></thead>
+    <tbody>
+      <tr><td>DSR 0.3–0.5</td><td>Unklar — weder sicherer Edge noch eindeutiges Overfitting</td></tr>
+      <tr><td>p 0.05–0.15</td><td>Schwache Evidenz — mehr Daten nötig</td></tr>
+      <tr><td>Deg 1.5–2.0</td><td>Warnung, kein Ausschluss</td></tr>
+      <tr><td>MTRL 12–24M</td><td>Vertretbar wenn Gates 1 + 2 klar bestehen</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Dashboard-Kennzahlen</h2>
+
+  <table>
+    <thead><tr><th>Kennzahl</th><th>Bedeutung</th><th>Gut</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Net Profit</strong></td><td>Absoluter Gewinn/Verlust in USD nach allen Fees und Slippage</td><td>Positiv</td></tr>
+      <tr><td><strong>ROI</strong></td><td>(Endkapital − Startkapital) / Startkapital × 100</td><td>&gt; 0%</td></tr>
+      <tr><td><strong>Sharpe Ratio</strong></td><td>Ø tägliche Rendite / Std × √252</td><td>&gt; 1.0 solide, &gt; 2.0 sehr gut</td></tr>
+      <tr><td><strong>Sortino Ratio</strong></td><td>Wie Sharpe, aber nur negative Tage im Nenner</td><td>&gt; 1.5 gut</td></tr>
+      <tr><td><strong>Calmar Ratio</strong></td><td>Ann. ROI / Max Drawdown (%)</td><td>&gt; 1.0 gut</td></tr>
+      <tr><td><strong>Max Drawdown</strong></td><td>Größter prozentualer Rückgang vom Peak</td><td>&lt; 20% konservativ</td></tr>
+    </tbody>
+  </table>
+
+  <p class="note">
+    <strong>Warum tägliche Basis?</strong> 1-Minuten-Daten haben Tausende Nullrenditen (keine offenen Trades).
+    Sharpe auf Minuten-Basis wäre künstlich aufgebläht. Tägliche Aggregation ist der Standard.
+  </p>
+
+
+  <!-- ─────────────────────────────────────── §2 ── -->
+  <h1>2 · Walk-Forward Validierung</h1>
+
+  <p>
+    Der Backtestzeitraum wird in N gleiche Blöcke aufgeteilt. Jeder Block hat einen IS-Teil
+    (In-Sample, Training) und einen OOS-Teil (Out-of-Sample, Test).
+    Die OOS-Ergebnisse werden zur gestichten Equity-Kurve zusammengenäht.
+  </p>
+
+  <pre><code>Degradation = Ø IS-Sharpe / Ø OOS-Sharpe</code></pre>
+
+  <table>
+    <thead><tr><th>Wert</th><th>Label</th><th>Bedeutung</th></tr></thead>
+    <tbody>
+      <tr><td>&lt; 1.5</td><td><strong>ROBUST</strong></td><td>OOS hält nahezu mit IS mit — echtes Signal</td></tr>
+      <tr><td>1.5–3.0</td><td><strong>ÜBERANGEPASST</strong></td><td>Teilweise Overfitting — Edge vorhanden aber fragil</td></tr>
+      <tr><td>&gt; 3.0</td><td><strong>KEIN OOS PROFIT</strong></td><td>Strategie funktioniert nur auf historischen Daten</td></tr>
+    </tbody>
+  </table>
+
+
+  <!-- ─────────────────────────────────────── §3 ── -->
+  <h1>3 · Monte Carlo</h1>
+
+  <p>
+    1000 zufällige Permutationen der Trade-Reihenfolge. Die echte Equity-Kurve wird mit der
+    Verteilung der Zufallspfade verglichen.
+  </p>
+
+  <table>
+    <thead><tr><th>Urteil</th><th>Bedeutung</th></tr></thead>
+    <tbody>
+      <tr><td><strong>SEQUENZ ROBUST</strong> (≥ 75. Pz.)</td><td>Strategie hätte auch in anderer Reihenfolge gut performt — kein Glückslauf</td></tr>
+      <tr><td><strong>GRENZWERTIG</strong> (≥ 50. Pz.)</td><td>Sequenz-Abhängigkeit vorhanden</td></tr>
+      <tr><td><strong>SEQUENZ INSTABIL</strong> (&lt; 50. Pz.)</td><td>Ergebnis vom Zufallsglück abhängig</td></tr>
+    </tbody>
+  </table>
+
+  <p class="note">
+    Kein Ersatz für OOS-Validierung auf echten Zeitreihen — Monte Carlo misst nur die Reihenfolge,
+    nicht die Zeitstruktur des Marktes.
+  </p>
+
+  <h2>Block-Bootstrap</h2>
+  <p>
+    Wie Permutation, aber Trades werden mit Zurücklegen gezogen. Testet Stabilität gegen
+    Sampling-Variation — robustere Schätzung der Renditeverteilung als reine Permutation.
+  </p>
+
+  <table>
+    <thead><tr><th>KPI</th><th>Bedeutung</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Real im Pz.</strong></td><td>Rang der echten Kurve in der Verteilung. ≥ 75. Pz. = sequenzrobust</td></tr>
+      <tr><td><strong>Ruin</strong></td><td>Anteil der 1000 Pfade die auf 0 fallen</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Cost Stress</h2>
+  <p>
+    Equity-Verlauf bei skalierten Kosten: 1×, 1.5×, 2×, 3×. Zeigt ab welchem Kostenfaktor
+    die Strategie aufhört zu verdienen. Eine Strategie die bei 2× Kosten noch positiv ist,
+    hat echten Edge — eine die bei 1.5× bereits bricht, lebt von engen Spreads.
+  </p>
+
+  <h2>Regime-Analyse</h2>
+  <p>
+    Performance aufgeteilt nach Volatilitätsregime (Rolling 20-Tage-Volatilität): Low-Vol, Mid-Vol, High-Vol.
+  </p>
+
+  <table>
+    <thead><tr><th>Spalte</th><th>Bedeutung</th></tr></thead>
+    <tbody>
+      <tr><td><strong>TRADES</strong></td><td>Anzahl Trades in diesem Regime</td></tr>
+      <tr><td><strong>WIN</strong></td><td>Win-Rate</td></tr>
+      <tr><td><strong>AVG PNL</strong></td><td>Ø PnL pro Trade</td></tr>
+      <tr><td><strong>SHARPE</strong></td><td>Trade-Sharpe (nicht annualisiert)</td></tr>
+      <tr><td><strong>PF</strong></td><td>Profit Factor</td></tr>
+      <tr><td><strong>MAX-DD</strong></td><td>Maximaler Drawdown im Regime</td></tr>
+    </tbody>
+  </table>
+
+
+  <!-- ─────────────────────────────────────── §4 ── -->
+  <h1>4 · Optuna Parameter-Optimierung</h1>
+
+  <p>
+    Nur aktiv wenn <code>optimizer.enabled: true</code> in <code>config.yaml</code> und
+    <code>validation.mode: walk_forward</code>.
+  </p>
+
+  <p><strong>Ablauf pro WFO-Split:</strong></p>
+  <ol>
+    <li>Optuna durchsucht den Parameterraum auf IS-Daten (<code>n_trials</code> Versuche)</li>
+    <li>Bester Trial → Parameter werden auf ungesehene OOS-Daten angewendet</li>
+    <li>OOS-Equity fließt in die gestichte Kurve ein</li>
+  </ol>
+
+  <p>
+    Objective-Optionen: <code>sharpe</code> (Standard), <code>sortino</code>, <code>calmar</code>,
+    <code>pareto</code> (multi-criteria Sharpe + Calmar).
+  </p>
+
+  <p class="note">
+    <strong>Overfitting-Schutz:</strong> Optuna optimiert ausschließlich auf IS-Daten.
+    Die Degradation zeigt ehrlich, ob die gefundenen Parameter generalisieren.
+  </p>
+
+  <h2>Wichtigkeit (|r|)</h2>
+  <p>
+    Balkendiagramm aller optimierten Parameter sortiert nach absolutem Pearson-r zur Objective-Metrik.
+    Kategorische Parameter werden per Eta-Squared bewertet.
+  </p>
+
+  <table>
+    <thead><tr><th>Farbe</th><th>Wert</th><th>Bedeutung</th></tr></thead>
+    <tbody>
+      <tr><td>Grün</td><td>≥ 0.30</td><td>Starker Einfluss — gut eingestellt</td></tr>
+      <tr><td>Orange</td><td>0.15–0.30</td><td>Mittlerer Einfluss</td></tr>
+      <tr><td>Grau</td><td>&lt; 0.15</td><td>Kaum Einfluss — unkritisch oder zu eng gewählt</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Parallel Coords</h2>
+  <p>
+    Zeigt alle Trials im Top-20%-Bereich des Objectives — gefärbt von Rot (schlechter) nach Grün (besser).
+    Jede Linie ist ein Trial, jede Achse ein Parameter. Erkennbar: welche Parameterkombinationen
+    konsistent gut abschneiden.
+  </p>
+
+  <h2>Parameterstabilität</h2>
+  <p>
+    Pro Parameter ein Punkt pro WFO-Split — der jeweils beste gefundene Wert in diesem IS-Fenster.
+    Farbe = Variationskoeffizient (<code>1 − std/mean</code>) über alle Splits.
+  </p>
+
+  <table>
+    <thead><tr><th>Farbe</th><th>Score</th><th>Bedeutung</th></tr></thead>
+    <tbody>
+      <tr><td>Grün</td><td>≥ 0.80</td><td>Parameter konvergiert stabil — robust</td></tr>
+      <tr><td>Orange</td><td>0.55–0.80</td><td>Leichte Drift — vertretbar</td></tr>
+      <tr><td>Rot</td><td>&lt; 0.55</td><td>Starke Streuung — Overfitting-Verdacht</td></tr>
+    </tbody>
+  </table>
+
+  <p class="note">
+    <strong>Wichtig:</strong> Farbe und visuelle Linie können auseinandergehen. Ein Parameter der zwischen 28 und 32
+    springt (mean=30) hat CV=0.07 → grün, sieht aber wie eine Wellenlinie aus.
+    <strong>Eine flache Linie ist immer das stärkere Signal als die Farbe allein.</strong>
+    Die gestrichelte Medianlinie zeigt den empfohlenen Wert für <code>PARAMS</code>.
+  </p>
+
+  <h2>Session Performance</h2>
+  <p>
+    Nur sichtbar wenn <code>session</code> als optimierter Parameter definiert ist.
+    Balkendiagramm: Ø Sharpe aller Trials pro Session (<code>as</code> / <code>lo</code> / <code>ny</code> / alle).
+    Zeigt welche Handelssession am besten mit der Strategie harmoniert.
+  </p>
+
+  <h2>Parameter-Empfehlung</h2>
+  <p>
+    Zeigt den <strong>Median</strong> jedes optimierten Parameters über alle WFO-Splits — fertig formatiert
+    als Copy-Paste-Block für <code>PARAMS</code>. Nur relevant wenn Stabilität ≥ orange.
+  </p>
+
+  <h2>WFO Split-Tabelle</h2>
+  <p>
+    Zeigt pro Split: IS-Sharpe, OOS-Sharpe, IS-ROI, OOS-ROI, IS-Trades, OOS-Trades und die optimierten Parameter.
+    Ein einzelner schlechter Split kann den Ø OOS-Sharpe stark verzerren.
+  </p>
+
+  <h2>Pareto-Optimierung</h2>
+  <p>
+    Nur sichtbar wenn <code>objective: pareto</code>. Scatter pro Split: X = Sharpe, Y = Max Drawdown.
+    Jeder Punkt ist ein nicht-dominierter Trial (Pareto-Front). Zeigt den Trade-off zwischen Rendite und Drawdown.
+  </p>
+
+  <h2>OOS-Equity (Walk-Forward)</h2>
+  <p>
+    Die <strong>gestichte OOS-Kurve</strong>: jeder Abschnitt ist das ungesehene OOS-Fenster eines WFO-Splits
+    mit den auf dem jeweiligen IS-Fenster optimierten Parametern. Wenn die OOS-Kurve deutlich unter dem
+    Fix-Backtest liegt, generalisieren die optimierten Parameter nicht.
+  </p>
+
+
+  <!-- ─────────────────────────────────────── §5 ── -->
+  <h1>5 · Sensitivity-Analyse</h1>
+
+  <p>
+    Nur aktiv wenn <code>sensitivity.enabled: true</code>. Testet jeden Parameter einzeln (OAT):
+    Wert wird in Schritten von −50% bis +50% vom Default verändert, Sharpe neu gemessen.
+  </p>
+
+  <table>
+    <thead><tr><th>Verdikt</th><th>Bedeutung</th></tr></thead>
+    <tbody>
+      <tr><td><strong>ROBUST</strong></td><td>≥ 60% der Parameter haben Sharpe-Varianz &lt; 20%</td></tr>
+      <tr><td><strong>SENSITIV</strong></td><td>Gemischtes Bild — einzelne Parameter prüfen</td></tr>
+      <tr><td><strong>GRENZWERTIG</strong></td><td>≥ 50% der Parameter haben Cliff-Edges</td></tr>
+      <tr><td><strong>ÜBERFIT-RISIKO</strong></td><td>Mindestens 1 Parameter im schmalen Fenster</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Sensitivity Heatmap</h2>
+  <p>
+    X-Achse: Parameter. Y-Achse: Delta in % vom Default (−50% bis +50%). Farbe: Sharpe.
+    Stabil grün über viele Delta-Stufen = robuster Parameter. Rot bei kleiner Abweichung = Cliff-Edge.
+  </p>
+
+  <table>
+    <thead><tr><th>Label</th><th>Schwelle</th><th>Bedeutung</th></tr></thead>
+    <tbody>
+      <tr><td><strong>ROBUST</strong></td><td>Varianz &lt; 20% des Basis-Sharpe</td><td>Gut parametrisiert</td></tr>
+      <tr><td><strong>SENSITIV</strong></td><td>Varianz 20–40%</td><td>Verfeinern</td></tr>
+      <tr><td><strong>CLIFF-EDGE +</strong></td><td>Sharpe-Abfall &gt; 50% nach oben</td><td>Obere Bound reduzieren</td></tr>
+      <tr><td><strong>CLIFF-EDGE −</strong></td><td>Sharpe-Abfall &gt; 50% nach unten</td><td>Untere Bound erhöhen</td></tr>
+      <tr><td><strong>SCHMALES FENSTER</strong></td><td>Cliff in beide Richtungen</td><td>Starkes Overfitting-Risiko</td></tr>
+      <tr><td><strong>IRRELEVANT</strong></td><td>Varianz &lt; 10%</td><td>Parameter festpinnen (kein <code>low</code>/<code>high</code>)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Zwei-Wege-Check (WFO ↔ Sensitivity)</h2>
+  <p>Vergleicht WFO-Median-Wert mit der stabilen Sensitivity-Zone:</p>
+
+  <table>
+    <thead><tr><th>Status</th><th>Bedeutung</th></tr></thead>
+    <tbody>
+      <tr><td><strong>CONFIRMED</strong></td><td>WFO-Wert liegt in der Sensitivity-Stabilitätszone — doppelt bestätigt, vertrauenswürdig</td></tr>
+      <tr><td><strong>WARNING</strong></td><td>WFO-Wert nahe am Rand — kleinen Puffer in die Bounds einbauen</td></tr>
+      <tr><td><strong>OUTSIDE</strong></td><td>Kritisch: Optimizer und Sensitivity widersprechen sich</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Auto-Refine</h2>
+  <p>
+    Nur sichtbar wenn mindestens ein Parameter eine Cliff-Edge hat. Das System verkleinert die
+    Suchbounds automatisch und führt einen neuen Optuna-Lauf durch.
+    Positiver Sharpe-Delta = Bounds-Einengung hat geholfen.
+  </p>
+
+</div>
+</body>
+</html>

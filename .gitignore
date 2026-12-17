@@ -1,0 +1,72 @@
+*.env
+*.key
+*.secret
+config.local.yaml
+
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+
+.venv/
+venv/
+
+# Daten — Ordnerstruktur via .gitkeep erhalten, Dateien ignorieren
+# Kein Trailing-Slash bei Cryptocurrencies/binance_csv/results: Workspaces
+# verlinken diese Ordner per Symlink zum Repo-Root, und "foo/"-Patterns matchen laut
+# Git-Doku keine Symlinks — nur die anchor-Form ohne "/" erfasst auch den Symlink selbst.
+/Cryptocurrencies
+/binance_csv
+data/**/*.parquet
+data/**/*.csv
+data/**/*.arrow
+*.parquet
+*.csv
+
+# Logs — runtime-Dateien, nicht versionieren
+logs/
+
+# Persistierte Run-Artefakte (result_store) — lokal, nicht versionieren
+/results
+
+# Webviewer — generierte Completion-Daten
+src/view/assets/generated/
+
+# Drawing-Tests — generierte HTML-Outputs (siehe tests/test_drawings_*.py),
+# Ordnerstruktur via .gitkeep erhalten
+tests/drawings/*.html
+
+# Strategien: nur Framework-/Lehrbeispiel-Dateien getrackt (_template.py als
+# Struktur-Vorlage, london_breakout.py als Single-Asset-Referenz,
+# btc_eth_divergence.py als Multi-Asset-Referenz — beide in CLAUDE.md). Neue
+# Strategien bleiben lokal — kein versehentliches Hochladen von IP.
+src/strategy/*.py
+!src/strategy/_template.py
+!src/strategy/london_breakout.py
+!src/strategy/btc_eth_divergence.py
+
+# Research-Board: Live-Nutzerdaten (Karten/Phasen), keine Team-Konfiguration
+signals/board.json
+
+.ipynb_checkpoints/
+
+# OS
+.DS_Store
+.idea/
+
+# Roadmap & Planungsdokumente — nur lokal
+Roadmap
+Roadmap_Extended
+docs/legacy/Roadmap*
+
+# AI / Claude Code — lokale Entwicklungshilfen, nicht für Repo
+.ai_context.md
+.ai_rules.md
+.claude/
+.superpowers/
+session_logs.md
+
+# Lokale Tooling-Konfiguration
+.conductor/
+skills-lock.json

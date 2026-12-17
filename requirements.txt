@@ -1,0 +1,17 @@
+pandas
+polars
+numpy
+plotly
+dash
+numba
+redis
+flask
+pyyaml
+python-dotenv
+hmmlearn>=0.3
+dash-ace
+optuna
+tqdm
+scikit-learn
+pyarrow
+pytest

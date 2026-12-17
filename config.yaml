@@ -1,0 +1,121 @@
+# Nur die Lehrbeispiele sind hier aktiv (siehe CLAUDE.md, Regel 6). Eigene
+# Strategien gehören nicht hierher — siehe config.local.yaml (gitignored),
+# das active_strategies vollständig überschreibt, falls vorhanden.
+active_strategies:
+- active: true
+  assets:
+  - data/BTCUSDT
+  class_name: LondonBreakoutStrategy
+  display_name: LondonBreakout
+  module_name: src.strategy.london_breakout
+  session: lo
+- active: true
+  assets:
+  - data/ETHUSDT
+  - data/BTCUSDT
+  class_name: EthBreakesDivergence
+  display_name: ETH_Breaks_Divergence
+  module_name: src.strategy.btc_eth_divergence
+  session: null
+allocation:
+  lookback_days: 30
+  min_sharpe: 0.0
+  mode: inverse_vol
+  use_wfo_allocation: false
+backtest:
+  balance: 100000.0
+  end_date: '2025-12-31T23:59:59'
+  entry_fee_rate: 0.0005
+  exit_fee_rate: 0.0005
+  max_leverage: 3.0
+  max_trade_candles: 14400
+  risk_percent: 0.02
+  slippage: 0.0001
+  slippage_model:
+    impact_factor: 0.01
+    model: linear_impact
+    spread_rate: 0.0005
+  start_date: '2021-01-01T00:00:00'
+cache:
+  l2_max_gb: 2.0
+dashboard: v3
+dashboard_port: 8050
+external_data:
+  difficulty: true
+  enabled: true
+  funding_rate: true
+  hashrate: true
+  sync_on_start: true
+gates:
+  deployment_transition:
+    auto_apply: true
+    min_pnl: 0.0
+    min_sharpe: 0.0
+    min_trades: 5
+    min_win_rate: 50.0
+    window_days: 14
+  portfolio:
+    max_drawdown_percent: 25.0
+    min_sharpe: 1.0
+    min_strategies: 2
+  strategy:
+    max_drawdown_percent: 25.0
+    min_sharpe: 1.0
+    min_trades: 30
+license:
+  key: 1
+live:
+  enabled: true
+  paper:
+    balance: 10000
+    risk_percent: 0.01
+  poll_seconds: 2
+  warmup_days: 30
+optimizer:
+  enabled: true
+  n_trials: 50
+  objective: pareto
+  pareto_select: best_calmar
+portfolio:
+  correlation_blocking_enabled: false
+  correlation_threshold: 0.7
+  max_exposure_per_asset: 0.06
+  max_total_concurrent: 5
+portfolio_validation:
+  enabled: true
+  mc_simulations: 1000
+risk_state:
+  block_entries_dd: 0.2
+  daily_heat_block: 0.05
+  daily_heat_reduce: 0.03
+  kill_switch_dd: 0.3
+  recovery_days: 3
+  recovery_dd: 0.05
+  reduce_risk_dd: 0.1
+  weekly_kill: 0.15
+sensitivity:
+  auto_refine: true
+  deltas:
+  - -0.3
+  - -0.2
+  - -0.1
+  - 0.0
+  - 0.1
+  - 0.2
+  - 0.3
+  enabled: true
+  refine_trials: 30
+validation:
+  cpcv:
+    enabled: false
+    k_test: 2
+    max_workers: null
+    n_groups: 6
+    purge_gap: 10
+  mc_simulations: 1000
+  mode: walk_forward
+  monte_carlo: true
+  wfo:
+    kelly_fraction: 0.5
+    splits: 25
+    train_ratio: 0.7

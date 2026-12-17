@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Asset API — Signal &amp; Regime Reference</title>
+  <link rel="stylesheet" href="paper.css">
+</head>
+<body>
+<div class="paper">
+
+  <header class="title-block">
+    <span class="paper-label">QuantProjects · Technical Reference</span>
+    <h1 class="paper-title">Asset API</h1>
+    <p class="paper-subtitle">Signal, Regime &amp; Order Flow Reference für L4-Strategien</p>
+    <div class="paper-meta">
+      <span>src/signals/asset.py</span>
+      <span class="sep">·</span>
+      <span>Interne Dokumentation</span>
+    </div>
+  </header>
+
+  <div class="abstract">
+    Das <code>Asset</code>-Objekt ist die einzige Schnittstelle zwischen einer L4-Strategie und den Marktdaten.
+    Es kapselt den Ticker-Prefix vollständig und gibt ausschließlich <code>pl.Expr</code>-Preis-Level oder
+    <code>Condition</code>-Objekte zurück — kein Polars, kein DataFrame-Zugriff auf L4.
+    Dieses Dokument beschreibt alle öffentlichen Methoden mit Semantik, Parametern und Verwendungsbeispielen.
+  </div>
+
+
+  <!-- ─────────────────────────────────────── §1 ── -->
+  <h1>1 · Das Asset-Objekt</h1>
+
+  <p>
+    Ein <code>Asset</code> repräsentiert ein handelbares Instrument im Kontext einer Strategie.
+    Das primäre Asset — das Instrument auf dem tatsächlich gehandelt wird — erhält keinen Prefix.
+    Kontext-Assets (z.&thinsp;B. BTC als Bias-Filter für eine ETH-Strategie) erhalten einen
+    Ticker-Prefix, der intern alle Spaltenzugriffe qualifiziert.
+  </p>
+
+  <pre><code>from src.signals.asset import Asset
+
+asset = Asset()               # Primäres Asset  — Spalten: c, h, l, o, v
+btc   = Asset("btcusdt")      # Kontext-Asset   — Spalten: btcusdt_c, btcusdt_h, …</code></pre>
+
+  <h2>Konstruktor-Parameter</h2>
+
+  <table>
+    <thead><tr><th>Parameter</th><th>Default</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>prefix</code></td><td><code>""</code></td><td>Ticker-Prefix für Kontext-Assets. Leer-String für das primäre Asset.</td></tr>
+      <tr><td><code>swing_bars</code></td><td><code>5</code></td><td>Lookback-Bars für <code>SwingDetector</code> — verwendet von <code>swept_high/low()</code>.</td></tr>
+      <tr><td><code>swing_tf</code></td><td><code>"5"</code></td><td>Timeframe-Aggregation für den SwingDetector (in Minuten als String).</td></tr>
+      <tr><td><code>regime_period</code></td><td><code>14</code></td><td>RSI- und ATR-Periode für <code>has_bullish/bearish_bias()</code> und <code>is_volatile()</code>.</td></tr>
+      <tr><td><code>hurst_period</code></td><td><code>100</code></td><td>Fenstergröße für <code>is_trending()</code>, <code>is_ranging()</code> und <code>hurst()</code>.</td></tr>
+      <tr><td><code>bias_threshold</code></td><td><code>50.0</code></td><td>RSI-Schwellwert für <code>has_bullish/bearish_bias()</code>.</td></tr>
+    </tbody>
+  </table>
+
+  <p class="note">
+    Alle Perioden-Parameter sollten als optimierbare <code>PARAMS</code> deklariert werden wenn sie
+    variiert werden sollen. Sie fließen automatisch in die Warmup-Berechnung ein wenn <code>.lookback_for()</code>
+    gesetzt ist.
+  </p>
+
+  <h2>Rückgabetypen</h2>
+  <p>
+    Jede Asset-Methode gibt einen von drei Typen zurück. Das ist die Grundregel für die Verwendung
+    im Signal Builder:
+  </p>
+
+  <table>
+    <thead><tr><th>Typ</th><th>Verwendung</th><th>Erkennungszeichen</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>pl.Expr</code> <span class="tag tag-expr">Expr</span></td>
+        <td>Überall wo ein Preis-Level erwartet wird: <code>stop_loss_at()</code>, <code>entry_at()</code>, <code>breaks_above()</code></td>
+        <td>Numerischer Wert — High, Low, Close, Indikator-Wert</td>
+      </tr>
+      <tr>
+        <td><code>Condition</code> <span class="tag tag-cond">Cond</span></td>
+        <td>Ausschließlich in <code>enter_long_when()</code> / <code>enter_short_when()</code>, kombinierbar mit <code>&amp;</code>, <code>|</code>, <code>~</code></td>
+        <td>Boolescher Ausdruck — True/False pro Kerze</td>
+      </tr>
+      <tr>
+        <td><code>LevelExpr</code> <span class="tag tag-level">Level</span></td>
+        <td>Wie <code>pl.Expr</code>, trägt aber eingebettete <code>FeatureDep</code>s — von <code>Session.high</code> / <code>Session.low</code></td>
+        <td>Arithmetik propagiert Deps automatisch</td>
+      </tr>
+    </tbody>
+  </table>
+
+
+  <!-- ─────────────────────────────────────── §2 ── -->
+  <h1>2 · OHLCV &amp; Intervall-Accessors</h1>
+
+  <h2>Basis-Properties</h2>
+  <p>
+    Direkter Zugriff auf die OHLCV-Spalten der aktuellen Kerze. Alle Properties geben
+    <code>pl.Expr</code> zurück und sind prefix-transparent — für ein Kontext-Asset liefert
+    <code>btc.close</code> den Ausdruck <code>pl.col("btcusdt_c")</code>.
+  </p>
+
+  <table>
+    <thead><tr><th>Property</th><th>Rückgabe</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>asset.close</code></td><td><span class="tag tag-expr">Expr</span></td><td>Schlusskurs der aktuellen Kerze.</td></tr>
+      <tr><td><code>asset.high</code></td><td><span class="tag tag-expr">Expr</span></td><td>Höchstkurs der aktuellen Kerze.</td></tr>
+      <tr><td><code>asset.low</code></td><td><span class="tag tag-expr">Expr</span></td><td>Tiefstkurs der aktuellen Kerze.</td></tr>
+      <tr><td><code>asset.open</code></td><td><span class="tag tag-expr">Expr</span></td><td>Eröffnungskurs der aktuellen Kerze.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Intervall-Referenzen</h2>
+  <p>
+    Für Setups die ein rollierendes Hoch oder Tief als Referenz-Level benötigen — z.&thinsp;B.
+    das höchste High der letzten 5 Bars als potentielles Stop-Loss oder Entry-Level.
+    Das Fenster <code>[from_bar&nbsp;…&nbsp;to_bar]</code> ist vollständig kausal:
+    <code>from_bar = 1</code> bedeutet die unmittelbar vorherige Kerze, die aktuelle Kerze ist nie Teil des Fensters.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Rückgabe</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>interval_high(from_bar, to_bar)</code></td><td><span class="tag tag-expr">Expr</span></td><td>Höchstes High im Fenster [from_bar…to_bar] Bars zurück.</td></tr>
+      <tr><td><code>interval_low(from_bar, to_bar)</code></td><td><span class="tag tag-expr">Expr</span></td><td>Tiefstes Low im Fenster [from_bar…to_bar] Bars zurück.</td></tr>
+      <tr><td><code>interval_close(from_bar, to_bar)</code></td><td><span class="tag tag-expr">Expr</span></td><td>Close der jüngsten Bar im Fenster (= Close von Bar <code>from_bar</code>).</td></tr>
+    </tbody>
+  </table>
+
+  <pre><code>strat.stop_loss_at(long=asset.interval_low(1, 5))    # Min-Low der letzten 5 Bars
+strat.enter_long_when(asset.breaks_above(asset.interval_high(3, 7)))  # versetztes Fenster</code></pre>
+
+
+  <!-- ─────────────────────────────────────── §3 ── -->
+  <h1>3 · State-Conditions</h1>
+
+  <p>
+    State-Conditions bleiben <code>True</code> solange die zugrundeliegende Bedingung erfüllt ist.
+    Sie eignen sich als Kontext-Filter — eine Bedingung die über mehrere Kerzen dauerhaft gelten muss,
+    nicht nur beim erstmaligen Kreuzen.
+  </p>
+
+  <h2>Kerzenrichtung</h2>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Rückgabe</th><th>Bedingung</th></tr></thead>
+    <tbody>
+      <tr><td><code>is_bullish()</code></td><td><span class="tag tag-cond">Cond</span></td><td>Close &gt; Open der aktuellen Kerze (grüne Kerze).</td></tr>
+      <tr><td><code>is_bearish()</code></td><td><span class="tag tag-cond">Cond</span></td><td>Close &lt; Open der aktuellen Kerze (rote Kerze).</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Preis-Level-Vergleiche</h2>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Rückgabe</th><th>Bedingung</th></tr></thead>
+    <tbody>
+      <tr><td><code>is_above(level)</code></td><td><span class="tag tag-cond">Cond</span></td><td>Close liegt über dem angegebenen <code>pl.Expr</code>- oder <code>LevelExpr</code>-Level. Bleibt True solange Close darüber bleibt.</td></tr>
+      <tr><td><code>is_below(level)</code></td><td><span class="tag tag-cond">Cond</span></td><td>Close liegt auf oder unter dem Level.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>SMA-Filter</h2>
+  <p>
+    Klassische Trendrichtungs-Filter auf Basis des Simple Moving Average.
+    Typisch als übergeordneter Bias-Filter kombiniert mit Event-Conditions.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Parameter</th><th>Bedingung</th></tr></thead>
+    <tbody>
+      <tr><td><code>above_sma(period)</code></td><td><code>period=200</code></td><td>Close &gt; SMA(period). Trendrichtung aufwärts.</td></tr>
+      <tr><td><code>below_sma(period)</code></td><td><code>period=200</code></td><td>Close &lt; SMA(period). Trendrichtung abwärts.</td></tr>
+    </tbody>
+  </table>
+
+  <pre><code># SMA200 als übergeordneter Marktstruktur-Filter
+entry = asset.above_sma(200) &amp; asset.breaks_above(session.high)</code></pre>
+
+  <h2>VWAP-Filter</h2>
+  <p>
+    Der Daily-VWAP trennt intraday "faire Preise" von günstigen Kaufgelegenheiten. Preis über VWAP
+    signalisiert bullische intraday-Positionierung institutioneller Marktteilnehmer. Diese Methoden
+    registrieren <code>vwap_daily()</code> automatisch als <code>FeatureDep</code> — kein
+    <code>prepare_features()</code> nötig.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Rückgabe</th><th>Bedingung</th></tr></thead>
+    <tbody>
+      <tr><td><code>above_vwap()</code></td><td><span class="tag tag-cond">Cond</span></td><td>Close liegt über dem tagesbereinigten VWAP.</td></tr>
+      <tr><td><code>below_vwap()</code></td><td><span class="tag tag-cond">Cond</span></td><td>Close liegt auf oder unter dem VWAP.</td></tr>
+    </tbody>
+  </table>
+
+
+  <!-- ─────────────────────────────────────── §4 ── -->
+  <h1>4 · Event-Conditions</h1>
+
+  <p>
+    Event-Conditions feuern nur auf der ersten Kerze eines Zustandswechsels — nicht dauerhaft.
+    Der Crossover von unten nach oben feuert genau einmal: auf der Kerze die erstmals über das Level schließt.
+    Vorherige und nachfolgende Kerzen bleiben False. Für persistente Setups
+    <code>.remember_for(bars=N)</code> nachschalten.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Rückgabe</th><th>Semantik</th></tr></thead>
+    <tbody>
+      <tr><td><code>breaks_above(level)</code></td><td><span class="tag tag-cond">Cond</span></td><td>Close kreuzt <code>level</code> erstmals von unten nach oben. Close[i] &gt; level, Close[i-1] ≤ level.</td></tr>
+      <tr><td><code>breaks_below(level)</code></td><td><span class="tag tag-cond">Cond</span></td><td>Close kreuzt <code>level</code> erstmals von oben nach unten.</td></tr>
+      <tr><td><code>wick_above(level)</code></td><td><span class="tag tag-cond">Cond</span></td><td>High &gt; level, ohne Close-Filter. Feuert bei jedem Wick über das Level.</td></tr>
+      <tr><td><code>wick_below(level)</code></td><td><span class="tag tag-cond">Cond</span></td><td>Low &lt; level, ohne Close-Filter.</td></tr>
+    </tbody>
+  </table>
+
+  <pre><code># Breakout über Session-High — exaktes Event (einmalig)
+strat.enter_long_when(asset.breaks_above(ny.high))
+
+# Wick unter Session-Low — bleibt True solange Wick berührt
+strat.enter_short_when(asset.wick_below(ny.low))
+
+# Event mit Gedächtnis — bleibt 5 Kerzen aktiv
+swept = asset.wick_above(asset.swing_high).remember_for(bars=5)</code></pre>
+
+
+  <!-- ─────────────────────────────────────── §5 ── -->
+  <h1>5 · Momentum &amp; Statistische Filter</h1>
+
+  <h2>RSI</h2>
+  <p>
+    Der Relative Strength Index misst die Stärke der Aufwärts- gegenüber den Abwärtsbewegungen
+    der letzten N Kerzen. Wertebereich 0–100. Werte über 70 gelten als überkauft, unter 30 als überverkauft.
+    Als Richtungsfilter ist RSI &gt; 50 (bullishes Momentum) üblicher als absolute Niveaus.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Parameter</th><th>Bedingung</th></tr></thead>
+    <tbody>
+      <tr><td><code>rsi_above(threshold)</code></td><td><code>period=14</code></td><td>RSI(period) &gt; threshold. Typisch: 50 für Momentum-Bias, 70 für Überkauf.</td></tr>
+      <tr><td><code>rsi_below(threshold)</code></td><td><code>period=14</code></td><td>RSI(period) &lt; threshold. Typisch: 50 für Bären-Bias, 30 für Überverkauf.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Z-Score</h2>
+  <p>
+    Der Z-Score normiert den Close relativ zur rollierenden Mean-Std-Envelope. Er ist
+    dimensionslos und über Zeit vergleichbar — unabhängig vom absoluten Preisniveau.
+    Wertebereich typischerweise −3 bis +3. Bildet die Basis für statistische Mean-Reversion-Strategien.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Rückgabe</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>zscore(period=20)</code></td><td><span class="tag tag-expr">Expr</span></td><td>(Close − Mean) / Std über <code>period</code> Kerzen. Vergleichbar mit <code>asset.zscore(20) &gt; 2.0</code> direkt in Entry-Conditions.</td></tr>
+      <tr><td><code>zscore_upper(*, period, sigma)</code></td><td><span class="tag tag-expr">Expr</span></td><td>Oberes Band als Preis-Level: Mean + sigma × Std. Für <code>stop_loss_at()</code> oder <code>take_profit_at()</code>.</td></tr>
+      <tr><td><code>zscore_lower(*, period, sigma)</code></td><td><span class="tag tag-expr">Expr</span></td><td>Unteres Band als Preis-Level: Mean − sigma × Std.</td></tr>
+      <tr><td><code>is_overextended_high(*, period, sigma)</code></td><td><span class="tag tag-cond">Cond</span></td><td>Close &gt; oberes Z-Score-Band. Short-Möglichkeit bei statistischer Überausdehnung.</td></tr>
+      <tr><td><code>is_overextended_low(*, period, sigma)</code></td><td><span class="tag tag-cond">Cond</span></td><td>Close &lt; unteres Z-Score-Band. Long-Möglichkeit bei statistischer Überausdehnung nach unten.</td></tr>
+      <tr><td><code>is_ranging(*, period, bias_limit)</code></td><td><span class="tag tag-cond">Cond</span></td><td>Kein persistenter Z-Score-Bias — der rollende Mittelwert des Z-Scores liegt unter <code>bias_limit</code> σ. Filtert Trend-Phasen heraus.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>VWAP-Level &amp; Bänder</h2>
+  <p>
+    Alle VWAP-Properties registrieren <code>vwap_daily()</code> automatisch als <code>FeatureDep</code>.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode / Property</th><th>Rückgabe</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>asset.vwap</code></td><td><span class="tag tag-expr">Expr</span></td><td>Daily-VWAP der aktuellen Kerze (tagesbereinigt, Daily-Reset).</td></tr>
+      <tr><td><code>asset.vwap_std</code></td><td><span class="tag tag-expr">Expr</span></td><td>Volumen-gewichtete Standardabweichung vom VWAP. Basis für die Bänder.</td></tr>
+      <tr><td><code>distance_from_vwap()</code></td><td><span class="tag tag-expr">Expr</span></td><td>(Close − VWAP) / VWAP × 100. Prozentualer Abstand — nützlich als Entry-Nähe-Filter.</td></tr>
+      <tr><td><code>vwap_upper_band(*, dev=1.0)</code></td><td><span class="tag tag-expr">Expr</span></td><td>VWAP + dev × vwap_std. dev=2 entspricht dem 2σ-Band (statistisch überausgedehnt).</td></tr>
+      <tr><td><code>vwap_lower_band(*, dev=1.0)</code></td><td><span class="tag tag-expr">Expr</span></td><td>VWAP − dev × vwap_std. Häufig als dynamisches TP-Level bei VWAP-Reversion-Strategien.</td></tr>
+    </tbody>
+  </table>
+
+
+  <!-- ─────────────────────────────────────── §6 ── -->
+  <h1>6 · Regime-Erkennung</h1>
+
+  <p>
+    Regime-Methoden klassifizieren den aktuellen Marktzustand als trending, mean-reverting oder volatil.
+    Sie werden als übergeordnete Filter eingesetzt — nicht als Entry-Signal, sondern als Gate das
+    bestimmt ob die Strategie in diesem Moment überhaupt aktiv sein soll.
+    Alle funktionieren inline ohne <code>prepare_features()</code>.
+  </p>
+
+  <h2>Hurst-Exponent</h2>
+  <p>
+    Die Hurst-Exponent-Methodik (Rescaled Range Analysis) schätzt die Persistenz einer Zeitreihe.
+    H &gt; 0.5 bedeutet: vergangene Richtungsimpulse setzen sich statistisch fort (Trend-Following funktioniert).
+    H &lt; 0.5 bedeutet: Preisbewegungen kehren um (Mean-Reversion funktioniert).
+    H ≈ 0.5 entspricht einem Random Walk — kein strukturelles Signal vorhanden.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Rückgabe</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>hurst(period=100)</code></td><td><span class="tag tag-expr">Expr</span></td><td>Hurst-Exponent [0.0–1.0] auf rollendem Fenster. Erste (period−1) Werte sind NaN.</td></tr>
+      <tr><td><code>trending(*, period=100, threshold=0.55)</code></td><td><span class="tag tag-cond">Cond</span></td><td>Hurst &gt; threshold — Markt trendet, Momentum-Strategien bevorzugen.</td></tr>
+      <tr><td><code>mean_reverting(*, period=100, threshold=0.45)</code></td><td><span class="tag tag-cond">Cond</span></td><td>Hurst &lt; threshold — anti-persistentes Verhalten, Mean-Reversion begünstigt.</td></tr>
+      <tr><td><code>is_trending(*, threshold=0.55)</code></td><td><span class="tag tag-cond">Cond</span></td><td>Shorthand für <code>trending()</code> mit <code>hurst_period</code> aus dem Konstruktor.</td></tr>
+      <tr><td><code>is_ranging(*, period, bias_limit=0.5)</code></td><td><span class="tag tag-cond">Cond</span></td><td>Z-Score-Bias nahe Null — Seitwärtsmarkt ohne Trend. Alternative zu Hurst-basiertem Ranging.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Volatilitäts- &amp; Intraday-Bias</h2>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Rückgabe</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>is_volatile(*, ratio=1.5)</code></td><td><span class="tag tag-cond">Cond</span></td><td>ATR der letzten <code>regime_period</code> Kerzen liegt über <code>ratio</code> × rollender ATR-Durchschnitt. Filtert Chaos-Phasen heraus in denen Reversals nicht funktionieren.</td></tr>
+      <tr><td><code>has_bullish_bias()</code></td><td><span class="tag tag-cond">Cond</span></td><td>Close &gt; VWAP <em>und</em> RSI &gt; <code>bias_threshold</code>. Kombiniert intraday-Positionierung mit Momentum. Registriert VWAP-Dep automatisch.</td></tr>
+      <tr><td><code>has_bearish_bias()</code></td><td><span class="tag tag-cond">Cond</span></td><td>Close ≤ VWAP <em>und</em> RSI &lt; <code>bias_threshold</code>. Spiegelbildlich zu <code>has_bullish_bias()</code>.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Hidden Markov Model (HMM)</h2>
+  <p>
+    Das HMM klassifiziert den aktuellen Marktzustand durch ein probabilistisches Modell das
+    versteckte Regime-Zustände (Bull, Bear, Neutral) aus beobachteten Log-Returns schätzt.
+    States sind nach mittlerer Log-Rendite sortiert: State 0 ist immer Bear, State N−1 immer Bull.
+    Der <code>FeatureDep</code> wird automatisch registriert — kein <code>prepare_features()</code> nötig.
+    Mehrfachaufrufe mit identischen Parametern in einer Strategie führen nur zu einem einzigen Modell-Fit.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Parameter</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>hmm_bull(*, period, n_states)</code></td><td><code>period=60, n_states=2</code></td><td>HMM befindet sich im höchsten Rendite-State (Bull). Erste <code>period</code> Bars → False (Warmup).</td></tr>
+      <tr><td><code>hmm_bear(*, period, n_states)</code></td><td><code>period=60, n_states=2</code></td><td>HMM befindet sich im niedrigsten Rendite-State (Bear, immer State 0).</td></tr>
+      <tr><td><code>hmm_neutral(*, period)</code></td><td><code>period=60</code></td><td>HMM im mittleren State 1. Setzt <code>n_states=3</code> voraus — bei 2 States immer False.</td></tr>
+    </tbody>
+  </table>
+
+  <pre><code># Kombination: Hurst-Filter + HMM für stabile Trend-Regime
+entry = (
+    asset.trending(period=self.hurst_period, threshold=0.55)
+    &amp; asset.hmm_bull(period=60)
+    &amp; asset.breaks_above(session.high)
+)</code></pre>
+
+
+  <!-- ─────────────────────────────────────── §7 ── -->
+  <h1>7 · Marktstruktur</h1>
+
+  <h2>Swing-Levels</h2>
+  <p>
+    Der <code>SwingDetector</code> berechnet kausal korrekte Swing Highs und Swing Lows — ohne Look-Ahead.
+    Die Properties <code>swing_high</code> und <code>swing_low</code> geben das zuletzt bestätigte Niveau zurück.
+    Methoden die auf diesen Properties aufbauen (<code>swept_high/low()</code>) registrieren den
+    SwingDetector-<code>FeatureDep</code> automatisch.
+  </p>
+
+  <table>
+    <thead><tr><th>Property / Methode</th><th>Rückgabe</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>asset.swing_high</code></td><td><span class="tag tag-expr">Expr</span></td><td>Level des letzten bestätigten Swing Highs (SwingDetector).</td></tr>
+      <tr><td><code>asset.swing_low</code></td><td><span class="tag tag-expr">Expr</span></td><td>Level des letzten bestätigten Swing Lows.</td></tr>
+      <tr><td><code>swept_high()</code></td><td><span class="tag tag-cond">Cond</span></td><td>High &gt; swing_high, Close schließt zurück darunter. Klassischer Liquidity Sweep über ein Swing-Hoch.</td></tr>
+      <tr><td><code>swept_low()</code></td><td><span class="tag tag-cond">Cond</span></td><td>Low &lt; swing_low, Close schließt zurück darüber. Liquidity Sweep unter ein Swing-Tief.</td></tr>
+      <tr><td><code>swing_sl(*, side, atr_period, buffer)</code></td><td><span class="tag tag-expr">Expr</span></td><td>Stop-Loss-Level am nächsten Swing-Punkt ± ATR-Puffer. <code>side="long"</code> → SL unter swing_low, <code>side="short"</code> → SL über swing_high.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Break of Structure &amp; Höhen/Tiefen</h2>
+  <p>
+    Diese vier Methoden arbeiten direkt auf den OHLCV-Spalten — kein <code>FeatureDep</code>,
+    kein <code>prepare_features()</code> nötig. Der Swing-High als Referenz wird inline durch
+    ein rollendes Maximum berechnet.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Parameter</th><th>Bedingung</th></tr></thead>
+    <tbody>
+      <tr><td><code>higher_high(*, lookback)</code></td><td><code>lookback=10</code></td><td>Aktuelles High durchbricht das höchste High der letzten N Bars. Zeigt Aufwärts-Momentum.</td></tr>
+      <tr><td><code>lower_low(*, lookback)</code></td><td><code>lookback=10</code></td><td>Aktuelles Low unterschreitet das tiefste Low der letzten N Bars. Zeigt Abwärts-Momentum.</td></tr>
+      <tr><td><code>break_of_structure_bull(*, lookback)</code></td><td><code>lookback=20</code></td><td>Close schließt über dem Swing-High der letzten N Bars. Bestätigt Trendwechsel nach oben (BOS).</td></tr>
+      <tr><td><code>break_of_structure_bear(*, lookback)</code></td><td><code>lookback=20</code></td><td>Close schließt unter dem Swing-Low der letzten N Bars. Bestätigt Trendwechsel nach unten.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Fair Value Gap (FVG)</h2>
+  <p>
+    Ein Fair Value Gap entsteht wenn die Range von Kerze 0 und Kerze 2 keine Überlappung haben —
+    ein Preisbereich der nicht zweiseitig gehandelt wurde. Der Markt tendiert dazu in diese Lücken
+    zurückzukehren um Liquidität zu füllen. Die FVG-Methoden registrieren <code>fvg_zones()</code>
+    automatisch als <code>FeatureDep</code>. Sobald <code>in_bull_fvg()</code> oder <code>in_bear_fvg()</code>
+    in einer Entry-Condition steht, sind alle zugehörigen Level-Accessors sicher verwendbar.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode / Property</th><th>Rückgabe</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>in_bull_fvg(*, mode="wick")</code></td><td><span class="tag tag-cond">Cond</span></td><td>Preis liegt in der aktiven bullischen FVG-Zone. <code>mode="wick"</code>: Low berührt Zone; <code>mode="close"</code>: Close liegt innerhalb.</td></tr>
+      <tr><td><code>in_bear_fvg(*, mode="wick")</code></td><td><span class="tag tag-cond">Cond</span></td><td>Preis liegt in der aktiven bärischen FVG-Zone.</td></tr>
+      <tr><td><code>asset.bull_fvg_top</code></td><td><span class="tag tag-expr">Expr</span></td><td>Obere Kante der aktiven bullischen FVG (= Low der Impulskerze).</td></tr>
+      <tr><td><code>asset.bull_fvg_bottom</code></td><td><span class="tag tag-expr">Expr</span></td><td>Untere Kante der aktiven bullischen FVG (= High der Kerze n−2). Typisches SL-Level für Long-Entries.</td></tr>
+      <tr><td><code>asset.bull_fvg_midpoint</code></td><td><span class="tag tag-expr">Expr</span></td><td>Mitte der bullischen FVG. Häufig als Limit-Entry-Referenz verwendet.</td></tr>
+      <tr><td><code>asset.bear_fvg_top</code></td><td><span class="tag tag-expr">Expr</span></td><td>Obere Kante der aktiven bärischen FVG.</td></tr>
+      <tr><td><code>asset.bear_fvg_bottom</code></td><td><span class="tag tag-expr">Expr</span></td><td>Untere Kante der aktiven bärischen FVG.</td></tr>
+      <tr><td><code>asset.bear_fvg_midpoint</code></td><td><span class="tag tag-expr">Expr</span></td><td>Mitte der bärischen FVG.</td></tr>
+    </tbody>
+  </table>
+
+
+  <!-- ─────────────────────────────────────── §8 ── -->
+  <h1>8 · Order Flow &amp; Delta</h1>
+
+  <p>
+    Order-Flow-Methoden setzen Tick-Daten voraus (Binance aggTrades mit <code>buy_vol</code> / <code>sell_vol</code>).
+    Bei OHLCV-only-Daten sind alle Methoden dieses Abschnitts graceful — sie geben <code>False</code> zurück
+    statt einen Fehler zu werfen. Das ermöglicht universellen Strategie-Code der sowohl auf Tick-Daten
+    als auch auf reinen OHLCV-Daten läuft.
+  </p>
+
+  <h2>Delta-Basics</h2>
+  <p>
+    Das Taker-Delta (buy_vol − sell_vol) misst den Netto-Kaufdruck pro Kerze.
+    Positive Werte signalisieren aggressive Käufer (Market Orders auf der Kaufseite),
+    negative Werte aggressive Verkäufer.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Rückgabe</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>delta()</code></td><td><span class="tag tag-expr">Expr</span></td><td>buy_vol − sell_vol. Numerischer Wert, direkt als Schwellwert-Vergleich nutzbar.</td></tr>
+      <tr><td><code>delta_ema(*, n=14)</code></td><td><span class="tag tag-expr">Expr</span></td><td>EMA des Deltas über N Kerzen. Glättet Rauschen für Trend-Filter.</td></tr>
+      <tr><td><code>delta_positive()</code></td><td><span class="tag tag-cond">Cond</span></td><td>buy_vol &gt; sell_vol. Netto-Kaufdruck in dieser Kerze.</td></tr>
+      <tr><td><code>delta_negative()</code></td><td><span class="tag tag-cond">Cond</span></td><td>sell_vol &gt; buy_vol. Netto-Verkaufsdruck in dieser Kerze.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Confirmed Flow</h2>
+  <p>
+    "Real" Buy und Sell bestätigen Delta und Preisbewegung gleichzeitig — kein Widerspruch zwischen
+    Order-Flow und Kerzenrichtung. Das ist das stärkste directionale Signal: institutionelle Marktteilnehmer
+    kaufen aggressiv per Market Order, und der Preis bestätigt es durch einen bullischen Close.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Rückgabe</th><th>Bedingung</th></tr></thead>
+    <tbody>
+      <tr><td><code>real_buy()</code></td><td><span class="tag tag-cond">Cond</span></td><td>buy_vol &gt; sell_vol <em>und</em> Close ≥ Open. Delta und Kerzenrichtung bestätigen sich gegenseitig.</td></tr>
+      <tr><td><code>real_sell()</code></td><td><span class="tag tag-cond">Cond</span></td><td>sell_vol &gt; buy_vol <em>und</em> Close ≤ Open. Symmetrisch zu <code>real_buy()</code>.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Absorption</h2>
+  <p>
+    Absorption beschreibt den Widerspruch: aggressive Orders dominieren, aber der Preis bewegt sich
+    nicht in ihre Richtung. Limit-Orders auf der Gegenseite absorbieren den Flow vollständig.
+    Das ist ein kontraintuitives, starkes Umkehrsignal — Seller versuchen den Preis zu drücken
+    und scheitern daran.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Parameter</th><th>Bedingung</th></tr></thead>
+    <tbody>
+      <tr><td><code>absorbed_sellers(*, delta_ratio)</code></td><td><code>delta_ratio=1.5</code></td><td>sell_vol &gt; buy_vol × ratio <em>und</em> Close ≥ Open. Seller dominieren, Kerze schließt trotzdem bullisch.</td></tr>
+      <tr><td><code>absorbed_buyers(*, delta_ratio)</code></td><td><code>delta_ratio=1.5</code></td><td>buy_vol &gt; sell_vol × ratio <em>und</em> Close ≤ Open. Käufer dominieren, Kerze schließt trotzdem bärisch.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Delta-Divergenz</h2>
+  <p>
+    Divergenz entsteht wenn Preis und Delta in entgegengesetzte Richtungen laufen. Versteckter
+    Kaufdruck liegt vor wenn der Preis tiefere Tiefs macht (Abwärtsdruck sichtbar) aber das Delta
+    gleichzeitig höhere Tiefs macht (echte Käufer akkumulieren). Der Markt zeigt Stärke trotz
+    sichtbarer Preisschwäche.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Parameter</th><th>Bedingung</th></tr></thead>
+    <tbody>
+      <tr><td><code>delta_divergence_bull(*, lookback)</code></td><td><code>lookback=10</code></td><td>Preis macht tieferes Tief (Low[0] &lt; Low[lookback]), Delta macht höheres Tief. Versteckter Kaufdruck.</td></tr>
+      <tr><td><code>delta_divergence_bear(*, lookback)</code></td><td><code>lookback=10</code></td><td>Preis macht höheres Hoch, Delta macht tieferes Hoch. Versteckter Verkaufsdruck.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>CVD (Cumulative Volume Delta)</h2>
+  <p>
+    Das CVD akkumuliert das Delta über den Tag — es zeigt den kumulativen Netto-Kaufdruck.
+    Steigendes CVD bei fallendem Preis ist bullisch-divergent; fallendes CVD bei steigendem Preis
+    ist bärisch-divergent. Setzt <code>cvd_daily()</code> in <code>prepare_features()</code> voraus.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Parameter</th><th>Bedingung</th></tr></thead>
+    <tbody>
+      <tr><td><code>cvd_rising(*, lookback)</code></td><td><code>lookback=3</code></td><td>CVD[0] &gt; CVD[lookback]. Netto-Kaufdruck wächst über die letzten N Kerzen.</td></tr>
+      <tr><td><code>cvd_falling(*, lookback)</code></td><td><code>lookback=3</code></td><td>CVD[0] &lt; CVD[lookback]. Netto-Verkaufsdruck wächst.</td></tr>
+    </tbody>
+  </table>
+
+
+  <!-- ─────────────────────────────────────── §9 ── -->
+  <h1>9 · Candlestick-Patterns</h1>
+
+  <p>
+    Alle Patterns sind rein shift-basiert auf nativen OHLC-Spalten — kein <code>prepare_features()</code>
+    nötig, kein <code>FeatureDep</code>. Prefix-transparent: <code>Asset("btcusdt").is_engulfing_bull()</code>
+    prüft <code>btcusdt_h/l/o/c</code>.
+    Via <code>asset.pattern(name)</code> sind alle Patterns per String abrufbar.
+  </p>
+
+  <h3>Einzel-Kerze</h3>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Parameter</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>is_doji(*, threshold)</code></td><td><code>threshold=0.1</code></td><td>Body &lt; threshold × Range (Unentschlossenheit). Kriterium: Käufer und Verkäufer im Gleichgewicht — weder Seite konnte sich durchsetzen.</td></tr>
+      <tr><td><code>is_pin_bar_bull(*, wick_ratio)</code></td><td><code>wick_ratio=2.0</code></td><td>Unterer Wick ≥ ratio × Body (Hammer). Der Preis wurde nach unten gedrückt, Käufer haben ihn zurückgekauft. Valide an Supportzonen.</td></tr>
+      <tr><td><code>is_pin_bar_bear(*, wick_ratio)</code></td><td><code>wick_ratio=2.0</code></td><td>Oberer Wick ≥ ratio × Body (Shooting Star). Symmetrisch — Verkäufer haben den Preis zurückgedrückt.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Zwei-Kerzen</h3>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>is_inside_bar()</code></td><td>Aktuelle Range vollständig innerhalb der vorherigen (Kompressionsphase). Signal: Markt konsolidiert, Energie baut sich auf.</td></tr>
+      <tr><td><code>is_outside_bar()</code></td><td>Aktuelle Range überspannt die vorherige vollständig (Expansionsphase). Signal: starke Volatilitätsexpansion.</td></tr>
+      <tr><td><code>is_engulfing_bull()</code></td><td>Kerze 1 bärisch, Kerze 0 bullisch und Body überspannt vollständig den vorherigen Body. Käufer haben Verkäufer komplett übernommen.</td></tr>
+      <tr><td><code>is_engulfing_bear()</code></td><td>Symmetrisch — bärischer Body überspannt vorherigen bullischen Body.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Drei-Kerzen</h3>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Parameter</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>is_three_white_soldiers()</code></td><td>—</td><td>3 aufeinanderfolgende bullische Kerzen mit steigendem Close, jede öffnet innerhalb des vorherigen Bodies. Starkes Momentum-Fortsetzungssignal.</td></tr>
+      <tr><td><code>is_three_black_crows()</code></td><td>—</td><td>Symmetrisch — 3 fallende bärische Kerzen.</td></tr>
+      <tr><td><code>is_morning_star(*, min_body_ratio)</code></td><td><code>min_body_ratio=0.5</code></td><td>Große bärische Kerze → Doji/kleine Kerze → große bullische Kerze über Midpoint von Kerze 1. Bullische Umkehr nach Abverkauf.</td></tr>
+      <tr><td><code>is_evening_star(*, min_body_ratio)</code></td><td><code>min_body_ratio=0.5</code></td><td>Symmetrisch — bärische Umkehr nach Aufwärtsbewegung.</td></tr>
+    </tbody>
+  </table>
+
+  <pre><code># String-Dispatch für alle Patterns
+asset.pattern("inside_bar")
+asset.pattern("engulfing_bull").remember_for(bars=3)
+asset.pattern("morning_star") &amp; asset.htf("1h").is_bullish()</code></pre>
+
+
+  <!-- ─────────────────────────────────────── §10 ── -->
+  <h1>10 · Multi-Timeframe</h1>
+
+  <p>
+    <code>asset.htf(timeframe)</code> gibt einen <code>AssetHTF</code>-Accessor zurück der HTF-Kerzen
+    des aktuellen Assets auf dem angegebenen Timeframe repräsentiert.
+    Der <code>MTFProcessor</code>-<code>FeatureDep</code> wird automatisch registriert — kein
+    <code>prepare_features()</code> nötig. Kausale Garantie: bei jeder 1min-Kerze ist
+    ausschließlich der zuletzt abgeschlossene HTF-Candle sichtbar.
+  </p>
+
+  <h2>AssetHTF — OHLC &amp; Richtung</h2>
+
+  <table>
+    <thead><tr><th>Property / Methode</th><th>Rückgabe</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>htf(tf).high</code></td><td><span class="tag tag-expr">Expr</span></td><td>High des letzten abgeschlossenen HTF-Candles.</td></tr>
+      <tr><td><code>htf(tf).low</code></td><td><span class="tag tag-expr">Expr</span></td><td>Low des letzten abgeschlossenen HTF-Candles.</td></tr>
+      <tr><td><code>htf(tf).close</code></td><td><span class="tag tag-expr">Expr</span></td><td>Close des letzten abgeschlossenen HTF-Candles.</td></tr>
+      <tr><td><code>htf(tf).is_bullish()</code></td><td><span class="tag tag-cond">Cond</span></td><td>Letzter abgeschlossener HTF-Candle ist grün (Close &gt; Open).</td></tr>
+      <tr><td><code>htf(tf).is_bearish()</code></td><td><span class="tag tag-cond">Cond</span></td><td>Letzter abgeschlossener HTF-Candle ist rot.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>HTF-RSI</h2>
+  <p>
+    Diese Methoden berechnen den RSI auf <em>nativen HTF-Closes</em> — nicht auf forward-gefüllten
+    1min-Werten. Das ist semantisch korrekt für Momentum-Filter: RSI(14) auf echten 1h-Kerzen,
+    nicht auf 60 identisch wiederholten 1min-Werten.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Parameter</th><th>Bedingung</th></tr></thead>
+    <tbody>
+      <tr><td><code>htf(tf).rsi_above(threshold)</code></td><td><code>period=14</code></td><td>RSI auf nativen HTF-Closes &gt; threshold.</td></tr>
+      <tr><td><code>htf(tf).rsi_below(threshold)</code></td><td><code>period=14</code></td><td>RSI auf nativen HTF-Closes &lt; threshold.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>HTF Break Setup</h2>
+  <p>
+    Der bärische HTF-Break-Setup erkennt den ersten 1min-Bar nach Abschluss einer bärischen
+    HTF-Kerze die das Low der letzten bullischen HTF-Kerze bricht — ohne ein neues Hoch zu machen.
+    Klassische SMC-Struktur: das Reference Low wird als Widerstandslevel vorgehalten.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode / Property</th><th>Rückgabe</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>htf(tf).bearish_break_setup(*, ny_open_filter)</code></td><td><span class="tag tag-cond">Cond</span></td><td>Setup feuert auf dem ersten Basis-Bar nach Abschluss der bärischen Break-Kerze. <code>ny_open_filter=True</code>: nur aktiv wenn NY Opening Candle bullisch war.</td></tr>
+      <tr><td><code>htf(tf).reference_low</code></td><td><span class="tag tag-expr">Expr</span></td><td>Low der zuletzt abgeschlossenen bullischen HTF-Kerze — das gebrochene Level, das nun als Widerstand fungiert.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>on_timeframe() — Event-Aggregation</h2>
+  <p>
+    Alternativ zu <code>htf()</code> kann jede <code>Condition</code> via <code>.on_timeframe(tf)</code>
+    auf einen HTF aggregiert werden. Semantik: <em>war diese Bedingung irgendwann in der letzten
+    abgeschlossenen tf-Periode True?</em> Korrekt für Event-artige Conditions (Sweeps, Breakouts,
+    Kerzenformationen) — nicht für Indikatoren. Für RSI und Kerzenpolarität stets <code>htf(tf)</code>
+    verwenden.
+  </p>
+
+  <pre><code>asset.swept_low().on_timeframe("1h")       # Sweep in der letzten 1h-Periode?
+asset.is_engulfing_bull().on_timeframe("4h") # Bull Engulfing in der letzten 4h-Periode?
+asset.htf("1h").is_bullish()               # nativer 1h-Candle ist grün (RSI/Polarität → immer htf)</code></pre>
+
+
+  <!-- ─────────────────────────────────────── §11 ── -->
+  <h1>11 · Cross-Asset</h1>
+
+  <p>
+    Cross-Asset-Methoden vergleichen zwei Assets direkt. Sie sind shorthand für
+    <code>eth.htf(tf).is_bullish() &amp; btc.htf(tf).is_bullish()</code>.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Parameter</th><th>Bedingung</th></tr></thead>
+    <tbody>
+      <tr><td><code>aligned_bullish_with(other, *, tf)</code></td><td><code>tf</code> (required)</td><td>Beide Assets haben auf <code>tf</code> eine bullische HTF-Kerze. Starker directioner Kontext wenn Leit-Asset und Trade-Asset gemeinsam nach oben zeigen.</td></tr>
+      <tr><td><code>aligned_bearish_with(other, *, tf)</code></td><td><code>tf</code> (required)</td><td>Beide Assets haben auf <code>tf</code> eine bärische HTF-Kerze.</td></tr>
+    </tbody>
+  </table>
+
+  <pre><code>eth = Asset()
+btc = Asset("btcusdt")
+
+# Beide Assets bullisch auf 5min → starker Long-Kontext
+context = eth.aligned_bullish_with(btc, tf="5m")</code></pre>
+
+
+  <!-- ─────────────────────────────────────── §12 ── -->
+  <h1>12 · Candle Reference Scanner</h1>
+
+  <p>
+    Der N-Candle-Scanner sucht pro Zeile rückwärts nach der Kerze mit dem höchsten High bzw. tiefsten Low
+    in einem definierten Fenster. Er gibt einen <code>CandleReferenceAccessor</code> zurück — kein
+    <code>Condition</code>, kein <code>pl.Expr</code>, sondern ein Accessor-Objekt mit drei Methoden.
+    Der <code>FeatureDep</code> wird über <code>.is_fresh()</code> registriert.
+  </p>
+
+  <pre><code>ref = asset.highest_high_ref(window=3)
+
+strat.enter_long_when(
+    asset.breaks_above(ref.price())  # pl.Expr: H der Referenz-Kerze
+    &amp; ref.is_fresh(max_bars=2)       # Condition + registriert FeatureDep
+)
+strat.stop_loss_at(long=ref.field("l"))  # l der Referenz-Kerze als SL</code></pre>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Rückgabe</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>highest_high_ref(window, *, prefix)</code></td><td><code>CandleReferenceAccessor</code></td><td>Accessor zur Kerze mit dem höchsten High in den letzten <code>window</code> Bars (exkl. aktuelle Kerze).</td></tr>
+      <tr><td><code>lowest_low_ref(window, *, prefix)</code></td><td><code>CandleReferenceAccessor</code></td><td>Accessor zur Kerze mit dem tiefsten Low. Symmetrisch zu <code>highest_high_ref()</code>.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>CandleReferenceAccessor-Methoden</h2>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Rückgabe</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>.price()</code></td><td><span class="tag tag-expr">Expr</span></td><td>Preis-Level der Referenz-Kerze: H für <code>highest_high_ref</code>, L für <code>lowest_low_ref</code>.</td></tr>
+      <tr><td><code>.field(name)</code></td><td><span class="tag tag-expr">Expr</span></td><td>Beliebiges Feld der Referenz-Kerze: <code>"h"</code>, <code>"l"</code>, <code>"o"</code>, <code>"c"</code>, <code>"t"</code>, <code>"idx"</code>.</td></tr>
+      <tr><td><code>.is_fresh(*, max_bars)</code></td><td><span class="tag tag-cond">Cond</span></td><td>Referenz-Kerze liegt maximal <code>max_bars</code> Bars zurück. Registriert den <code>FeatureDep</code> automatisch — muss in der Entry-Condition stehen.</td></tr>
+    </tbody>
+  </table>
+
+
+  <!-- ─────────────────────────────────────── §13 ── -->
+  <h1>13 · Feature-Abhängigkeiten</h1>
+
+  <p>
+    Viele Asset-Methoden benötigen vorab berechnete Spalten. Das <code>FeatureDep</code>-System
+    registriert diese Abhängigkeiten automatisch wenn die entsprechende Methode in einer
+    Entry-Condition oder Signal-Builder-Methode aufgerufen wird. <code>Signal.build()</code>
+    dedupliziert alle Deps und führt sie einmalig aus.
+  </p>
+
+  <table>
+    <thead><tr><th>Indikator</th><th>Automatisch registriert durch</th></tr></thead>
+    <tbody>
+      <tr><td><code>vwap_daily()</code></td><td><code>above_vwap()</code>, <code>below_vwap()</code>, <code>has_bullish_bias()</code>, <code>has_bearish_bias()</code>, alle VWAP-Properties</td></tr>
+      <tr><td><code>SwingDetector.compute()</code></td><td><code>swept_high()</code>, <code>swept_low()</code>, <code>swing_sl()</code></td></tr>
+      <tr><td><code>fvg_zones()</code></td><td><code>in_bull_fvg()</code>, <code>in_bear_fvg()</code></td></tr>
+      <tr><td><code>MTFProcessor.resample(tf)</code></td><td><code>htf(tf).is_bullish()</code>, <code>.is_bearish()</code>, <code>.rsi_above()</code>, <code>.rsi_below()</code>, <code>.high</code>, <code>.low</code></td></tr>
+      <tr><td><code>HTF Break Indicator</code></td><td><code>htf(tf).bearish_break_setup()</code> — registriert MTFProcessor + htf_bearish_break gemeinsam</td></tr>
+      <tr><td><code>CandleReference</code></td><td><code>ref.is_fresh(max_bars=N)</code> — Dep muss in der Entry-Condition stehen</td></tr>
+      <tr><td><code>HMM Regime</code></td><td><code>hmm_bull()</code>, <code>hmm_bear()</code>, <code>hmm_neutral()</code></td></tr>
+    </tbody>
+  </table>
+
+  <p class="note">
+    <code>prepare_features()</code> ist nur noch nötig für: <code>SwingDetector</code> (falls nicht
+    via <code>swept_high/low()</code> genutzt), <code>cvd_daily()</code> für CVD-Methoden, und sehr
+    custom Indikatoren die keine Asset-Methode kapselt.
+  </p>
+
+</div>
+</body>
+</html>

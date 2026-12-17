@@ -1,0 +1,5 @@
+label: "Narrow Body <{threshold}"
+group: volatility
+expr: "asset.has_narrow_body(threshold={threshold})"
+params:
+  threshold: [0.2, 0.3]

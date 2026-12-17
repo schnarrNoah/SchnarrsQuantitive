@@ -1,0 +1,4 @@
+label: "Upper Wick dominant"
+group: price_structure
+expr: "asset.has_upper_wick()"
+params: {}

@@ -1,0 +1,5 @@
+from __future__ import annotations
+
+SQRT252: float = 15.874507866387544
+INV_SQRT2: float = 0.7071067811865476
+EULER_MASCHERONI: float = 0.5772156649015328

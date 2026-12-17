@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Strategy API — Architektur, Signal Builder &amp; Referenz</title>
+  <link rel="stylesheet" href="paper.css">
+</head>
+<body>
+<div class="paper">
+
+  <header class="title-block">
+    <span class="paper-label">QuantProjects · Strategy API</span>
+    <h1 class="paper-title">Strategy API</h1>
+    <p class="paper-subtitle">Architektur, Signal Builder &amp; vollständige Referenz</p>
+    <div class="paper-meta">
+      <span>src/strategy/base.py</span>
+      <span class="sep">·</span>
+      <span>src/signals/</span>
+      <span class="sep">·</span>
+      <span>Interne Dokumentation</span>
+    </div>
+  </header>
+
+  <div class="abstract">
+    Dieses Dokument beschreibt wie Strategien programmiert werden — Hooks, Parameter,
+    Signal Builder, Asset-Methoden, Risk-Konfiguration und alle verfügbaren Typen.
+    Keine Tutorial-Beispiele — nur vollständige API-Referenz.
+  </div>
+
+
+  <!-- ─────────────────────────────────────── §1 ── -->
+  <h1>1 · Architektur</h1>
+
+  <p>Eine Strategie besteht aus fünf Hooks:</p>
+
+  <ul>
+    <li><strong>PARAMS</strong> — optimierbare Parameter mit Bounds für Optuna</li>
+    <li><strong>configure_risk()</strong> — Risk-Management (Break-Even, Trailing, Exits)</li>
+    <li><strong>prepare_features()</strong> — optionaler Hook für Custom-Indikatoren</li>
+    <li><strong>entry_rules(lf)</strong> — Entry-Bedingungen via Signal Builder; gibt den noch nicht gebauten <code>Signal</code> zurück</li>
+    <li><strong>exit_rules(strat)</strong> — SL, TP, Limit-Modus; nimmt den <code>Signal</code> entgegen, gibt <code>strat.build()</code> zurück</li>
+  </ul>
+
+  <p>
+    Standard-Features (FVG, HTF-Candles, Session-Extrema) werden automatisch berechnet wenn die
+    entsprechenden Asset- bzw. Session-Methoden in <code>entry_rules()</code> aufgerufen werden — via FeatureDep-System.
+    <code>prepare_features()</code> ist nur noch nötig für SwingDetector und sehr custom Indikatoren.
+  </p>
+
+  <pre><code>from src.strategy.base import BaseStrategy, Param
+from src.signals.asset import Asset
+from src.signals.session import Session
+from src.signals.builder import Signal
+
+class MyStrategy(BaseStrategy):
+
+    PARAMS = {
+        "rrr":    Param(default=2.0, low=1.0, high=4.0, step=0.5),
+        "period": Param(default=20,  low=5,   high=50,  step=5),
+    }
+
+    def configure_risk(self):
+        self.risk.break_even_at(1.0).trailing_stop(1.0)
+
+    def entry_rules(self, lf):
+        asia  = Session("as")
+        asset = Asset()
+        strat = Signal(lf)
+
+        strat.enter_long_when(asset.breaks_above(asia.high))
+        strat.enter_short_when(asset.breaks_below(asia.low))
+        strat.one_signal_per_day()
+        return strat                  # nicht .build() — das kommt in exit_rules
+
+    def exit_rules(self, strat):
+        asia = Session("as")
+        strat.stop_loss_at(long=asia.low, short=asia.high)
+        strat.take_profit_rrr(ratio=self.rrr)
+        return strat.build()          # hier wird gebaut</code></pre>
+
+
+  <!-- ─────────────────────────────────────── §2 ── -->
+  <h1>2 · Parameter</h1>
+
+  <h2>Das Param-Objekt</h2>
+
+  <pre><code>Param(default, low=None, high=None, step=None, choices=None)
+
+# low/high gesetzt → erscheint im Optuna-Suchraum
+# low/high fehlt   → fester Wert, nur per config.yaml änderbar
+# choices=[...]    → kategorischer Parameter
+# .lookback_for()  → fließt in Warmup-Berechnung ein (3 × max)
+# .remember_for()  → Marker für Event-Persistence-Warmup
+
+Param(14, low=7, high=28).lookback_for()   # Warmup = 3 × 28 = 84</code></pre>
+
+  <h2>WARMUP_BARS</h2>
+  <p>
+    Die ersten N Kerzen werden automatisch unterdrückt — Indikatoren haben in dieser Zeit
+    noch keine vollständige History.
+  </p>
+
+  <pre><code>class MyStrategy(BaseStrategy):
+    WARMUP_BARS = 200   # erste 200 Kerzen: kein Signal
+
+    PARAMS = {
+        "atr_period": Param(14, low=7, high=28),   # kein .lookback_for() nötig
+    }</code></pre>
+
+  <table>
+    <thead><tr><th>Indikator</th><th>Typischer WARMUP_BARS-Wert</th></tr></thead>
+    <tbody>
+      <tr><td>ATR(14)</td><td>50</td></tr>
+      <tr><td>SMA(50)</td><td>150</td></tr>
+      <tr><td>SMA(200)</td><td>600</td></tr>
+      <tr><td>Hurst(100)</td><td>300</td></tr>
+      <tr><td>SwingDetector(bars=5)</td><td>20</td></tr>
+    </tbody>
+  </table>
+
+  <p>
+    Wenn <code>WARMUP_BARS</code> nicht gesetzt ist, fällt das System auf den alten Mechanismus zurück:
+    <code>3 × max</code> aller Parameter mit <code>.lookback_for()</code>. Beide Wege funktionieren.
+  </p>
+
+
+  <!-- ─────────────────────────────────────── §3 ── -->
+  <h1>3 · Risk-Konfiguration</h1>
+
+  <p>
+    <code>configure_risk()</code> wird nach <code>__init__</code> aufgerufen — alle <code>self.*</code>
+    Parameter sind verfügbar. Alle Methoden geben <code>self</code> zurück und können verkettet werden.
+  </p>
+
+  <h2>Dynamische SL/TP-Anpassung</h2>
+
+  <pre><code>self.risk.break_even_at(r, long=True, short=True)
+# SL → Entry sobald der Trade N×R Profit erreicht
+
+self.risk.trailing_stop(r, long=True, short=True)
+# SL folgt dem Best-Price mit N×R Abstand
+
+self.risk.take_profit_partial(r, size=0.5, long=True, short=True)
+# Schließt size-Anteil bei N×R — Rest läuft weiter mit SL auf Entry</code></pre>
+
+  <h2>Erzwungene Exits</h2>
+
+  <pre><code>self.risk.max_hold(candles)
+# Force-Close nach N Kerzen (Timeout)
+
+self.risk.exit_on_stagnation(bars)
+# Exit wenn N aufeinanderfolgende Kerzen gegen den Trade schließen
+
+self.risk.exit_on_adverse_delta(bars)
+# Exit wenn N aufeinanderfolgende Kerzen Order-Flow gegen den Trade zeigen
+
+self.risk.close_at_session_end(session)
+# Force-Close aller offenen Positionen auf der letzten Kerze der Session
+# session: "as" | "lo" | "ny" | "sy"</code></pre>
+
+  <h2>Skalping-Exits</h2>
+
+  <pre><code>self.risk.velocity_exit(atr_fraction, bars)
+# Exit wenn die Bewegung der letzten bars Kerzen &lt; atr_fraction × ATR
+
+self.risk.dynamic_tp(tp2_r, rsi_long_max=None, rsi_short_min=None)
+# Zweite TP-Stufe bei tp2_r×R — nur wenn RSI die Grenze nicht überschritten hat
+
+self.risk.absorption_wait(ratio, max_bars)
+# Wartet auf Volume-Absorption vor TP-Ausführung (max_bars Timeout)</code></pre>
+
+  <h2>Position-Sizing</h2>
+
+  <pre><code>self.risk.fixed_fraction(fraction)
+# Überschreibt risk_percent mit festem Wert (z.B. 0.02 = 2%)
+
+self.risk.risk_per_trade_cap(amount)
+# Maximaler USD-Risikobetrag pro Trade — begrenzt die Positionsgröße
+
+self.risk.kelly_fraction(f)
+# Half-Kelly oder andere Fraktion (0–1) auf Basis der IS-WFO-Ergebnisse</code></pre>
+
+  <h2>Account-Heat (Live-Trading)</h2>
+
+  <pre><code>self.risk.daily_loss_limit(fraction)
+# Stoppt neue Entries wenn der Tagesverlust > fraction des Tageseröffnungskapitals
+
+self.risk.weekly_drawdown_limit(fraction)
+# Stoppt Entries wenn der wöchentliche Drawdown > fraction</code></pre>
+
+
+  <!-- ─────────────────────────────────────── §4 ── -->
+  <h1>4 · Sessions</h1>
+
+  <table>
+    <thead><tr><th>Kürzel</th><th>Fenster (UTC)</th></tr></thead>
+    <tbody>
+      <tr><td><code>"sy"</code></td><td>22:00–06:00 (Sydney)</td></tr>
+      <tr><td><code>"as"</code></td><td>00:00–06:00 (Asia)</td></tr>
+      <tr><td><code>"lo"</code></td><td>08:00–16:30 (London)</td></tr>
+      <tr><td><code>"ny"</code></td><td>14:30–21:00 (New York)</td></tr>
+    </tbody>
+  </table>
+
+  <pre><code>ny = Session("ny")
+ny.high                          # LevelExpr — Auto-Dep registriert
+Session("ny").first(15)          # Opening Range: erste 15 Minuten
+Session("ny").first(15).prev(1)  # gestrige Opening Range
+
+# sessions() ist nur noch nötig wenn Session-Level vor Signal.build()
+# berechnet werden müssen — für standard Entry/SL/TP: direkt instanziieren</code></pre>
+
+  <h2>Volume Profile-Level</h2>
+  <p>Erfordert <code>volume_profile_daily()</code> in <code>prepare_features()</code>:</p>
+
+  <pre><code>session.value_area_high   # obere Grenze der Value Area (70%-Volumenzone)
+session.value_area_low    # untere Grenze der Value Area
+session.poc               # Point of Control (Preis mit höchstem Volumen)</code></pre>
+
+  <h2>Session-Methoden</h2>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Rückgabe</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>session.is_active()</code></td><td>Condition</td><td>Aktuelle Kerze liegt im Session-Zeitfenster</td></tr>
+      <tr><td><code>session.high</code></td><td>LevelExpr</td><td>Session-Hoch (Auto-Dep)</td></tr>
+      <tr><td><code>session.low</code></td><td>LevelExpr</td><td>Session-Tief (Auto-Dep)</td></tr>
+      <tr><td><code>session.range_is_wide(min_atr, atr_period)</code></td><td>Condition</td><td>Session-Range &gt; min_atr × ATR</td></tr>
+      <tr><td><code>session.first(N)</code></td><td>Session</td><td>Erste N Minuten der Session</td></tr>
+      <tr><td><code>session.prev(N)</code></td><td>Session</td><td>Session N Tage zurück</td></tr>
+      <tr><td><code>session.value_area_high/low</code></td><td>pl.Expr</td><td>Volume Profile Bounds (prepare_features nötig)</td></tr>
+      <tr><td><code>session.poc</code></td><td>pl.Expr</td><td>Point of Control (prepare_features nötig)</td></tr>
+    </tbody>
+  </table>
+
+
+  <!-- ─────────────────────────────────────── §5 ── -->
+  <h1>5 · Asset — Typen &amp; Methoden</h1>
+
+  <p>
+    Der Signal Builder kennt drei Typen:
+  </p>
+
+  <table>
+    <thead><tr><th>Typ</th><th>Verwendung</th></tr></thead>
+    <tbody>
+      <tr><td><code>pl.Expr</code></td><td>Preis-Level oder numerischer Wert. Überall wo ein Preis steht: <code>stop_loss_at()</code>, <code>take_profit_at()</code>, <code>entry_at()</code>, Argument von <code>breaks_above()</code>.</td></tr>
+      <tr><td><code>LevelExpr</code></td><td>Wie <code>pl.Expr</code> aber mit eingebetteten <code>FeatureDep</code>s. Von <code>Session.high</code> / <code>Session.low</code> zurückgegeben. Deps werden bei Arithmetik propagiert.</td></tr>
+      <tr><td><code>Condition</code></td><td>Boolescher Ausdruck. Nur in <code>enter_long_when()</code> / <code>enter_short_when()</code>, kombinierbar mit <code>&amp;</code>, <code>|</code>, <code>~</code>.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Asset — pl.Expr (Preis-Level)</h2>
+
+  <table>
+    <thead><tr><th>Ausdruck</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>asset.high / low / close / open</code></td><td>OHLC dieser Kerze</td></tr>
+      <tr><td><code>asset.swing_high / swing_low</code></td><td>Letztes bestätigtes Swing-Level</td></tr>
+      <tr><td><code>asset.bull_fvg_top / _bottom / _midpoint</code></td><td>Kanten der aktiven Bull-FVG</td></tr>
+      <tr><td><code>asset.bear_fvg_top / _bottom / _midpoint</code></td><td>Kanten der aktiven Bear-FVG</td></tr>
+      <tr><td><code>asset.htf("1h").high / low / close</code></td><td>OHLC des letzten abgeschlossenen HTF-Candles</td></tr>
+      <tr><td><code>asset.interval_high(from_bar, to_bar)</code></td><td>max High im Intervall [from_bar..to_bar] Bars zurück</td></tr>
+      <tr><td><code>asset.interval_low(from_bar, to_bar)</code></td><td>min Low im Intervall [from_bar..to_bar] Bars zurück</td></tr>
+      <tr><td><code>ref.price() / ref.field("l")</code></td><td>Felder einer N-Candle-Referenz</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Asset — Condition (boolesch)</h2>
+
+  <table>
+    <thead><tr><th>Ausdruck</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>asset.is_bullish() / is_bearish()</code></td><td>Kerzenrichtung (Close &gt; / &lt; Open)</td></tr>
+      <tr><td><code>asset.is_above(level) / is_below(level)</code></td><td>Close &gt; / &lt; level (State, kein Event)</td></tr>
+      <tr><td><code>asset.breaks_above(level) / breaks_below(level)</code></td><td>Crossover-Event (Trigger)</td></tr>
+      <tr><td><code>asset.wick_above(level) / wick_below(level)</code></td><td>High/Low berührt level</td></tr>
+      <tr><td><code>asset.above_sma(period) / below_sma(period)</code></td><td>Close &gt; / &lt; SMA(period)</td></tr>
+      <tr><td><code>asset.above_vwap() / below_vwap()</code></td><td>Close &gt; / &lt; Tages-VWAP (Auto-Dep)</td></tr>
+      <tr><td><code>asset.rsi_above(threshold, period=14)</code></td><td>RSI &gt; threshold</td></tr>
+      <tr><td><code>asset.rsi_below(threshold, period=14)</code></td><td>RSI &lt; threshold</td></tr>
+      <tr><td><code>asset.in_bull_fvg(mode="wick") / in_bear_fvg()</code></td><td>Preis liegt in FVG-Zone (Auto-Dep)</td></tr>
+      <tr><td><code>asset.swept_high() / swept_low()</code></td><td>Liquidity Sweep (Auto-Dep)</td></tr>
+      <tr><td><code>asset.break_of_structure_bull/bear(lookback)</code></td><td>Close &gt; Highest-High / &lt; Lowest-Low</td></tr>
+      <tr><td><code>asset.higher_high(lookback) / lower_low(lookback)</code></td><td>Strukturelle Swing-Muster</td></tr>
+      <tr><td><code>asset.is_trending(threshold=0.55)</code></td><td>Hurst &gt; threshold (Fenster = hurst_period)</td></tr>
+      <tr><td><code>asset.is_ranging(bias_limit=0.5)</code></td><td>Z-Score-Bias ≈ 0</td></tr>
+      <tr><td><code>asset.mean_reverting(period, threshold=0.45)</code></td><td>Hurst &lt; threshold</td></tr>
+      <tr><td><code>asset.trending(period, threshold=0.55)</code></td><td>Hurst &gt; threshold, eigene period</td></tr>
+      <tr><td><code>asset.has_bullish_bias() / has_bearish_bias()</code></td><td>RSI + VWAP Kombi-Regime (Auto-Dep)</td></tr>
+      <tr><td><code>asset.is_volatile(ratio=1.5)</code></td><td>ATR &gt; ATR-Avg × ratio</td></tr>
+      <tr><td><code>asset.hmm_bull(period, n_states=2)</code></td><td>HMM Bull-State</td></tr>
+      <tr><td><code>asset.hmm_bear(period, n_states=2)</code></td><td>HMM Bear-State</td></tr>
+      <tr><td><code>asset.hmm_neutral(period)</code></td><td>HMM Neutral-State (nur bei n_states=3)</td></tr>
+      <tr><td><code>asset.htf("1h").is_bullish() / is_bearish()</code></td><td>HTF-Kerzenrichtung (Auto-Dep)</td></tr>
+      <tr><td><code>asset.htf("1h").rsi_above(threshold)</code></td><td>RSI auf nativen HTF-Closes (Auto-Dep)</td></tr>
+      <tr><td><code>asset.is_doji() / is_pin_bar_bull() / …</code></td><td>Candlestick-Patterns (siehe §7)</td></tr>
+      <tr><td><code>ref.is_fresh(max_bars=N)</code></td><td>N-Candle-Referenz liegt max N Bars zurück</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Asset — Konstruktor-Parameter</h2>
+
+  <pre><code>Asset(
+    regime_period  = 14,    # RSI/ATR-Periode für has_bullish/bearish_bias(), is_volatile()
+    hurst_period   = 100,   # Fenstergröße für is_trending() und is_ranging()
+    bias_threshold = 50.0,  # RSI-Schwelle für has_bullish/bearish_bias()
+)
+
+Asset("btcusdt")            # Context-Asset: Spalten-Prefix btcusdt_*</code></pre>
+
+
+  <!-- ─────────────────────────────────────── §6 ── -->
+  <h1>6 · Signal Builder</h1>
+
+  <p>
+    <code>Signal(lf)</code> ist ein Fluent Builder für Entry-Bedingungen, SL, TP und Dedup.
+    Alle Bedingungen kommen als <code>Condition</code>-Objekte — kein direktes <code>pl.col()</code> in <code>entry_rules()</code>.
+    Mehrere <code>enter_long_when()</code>-Aufrufe werden per <strong>OR</strong> verknüpft.
+    <code>shift(1)</code> (Signal → Execution nächste Kerze) wird automatisch angewendet.
+  </p>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>enter_long_when(condition)</code></td><td>Entry-Bedingung für Long; mehrere Aufrufe = OR</td></tr>
+      <tr><td><code>enter_short_when(condition)</code></td><td>Entry-Bedingung für Short</td></tr>
+      <tr><td><code>entry_at(long=expr, short=expr)</code></td><td>Limit-Entry-Preis (optional)</td></tr>
+      <tr><td><code>stop_loss_at(long=expr, short=expr, atr_buffer=0, atr_period=14)</code></td><td>Festes SL-Level mit optionalem ATR-Puffer</td></tr>
+      <tr><td><code>stop_loss_atr(period=14, multiple=1.5)</code></td><td>ATR-basierter SL</td></tr>
+      <tr><td><code>stop_loss_at_candle()</code></td><td>SL an der Entry-Kerze</td></tr>
+      <tr><td><code>take_profit_rrr(ratio)</code></td><td>TP = Entry + (Entry − SL) × ratio</td></tr>
+      <tr><td><code>take_profit_at(long=expr, short=expr)</code></td><td>Festes TP-Level</td></tr>
+      <tr><td><code>use_limit_entry(max_wait_bars=5)</code></td><td>Limit-Order, N-Bar Timeout</td></tr>
+      <tr><td><code>confirm_with_delta(long=True, short=True)</code></td><td>Order-Flow-Filter (graceful ohne Tick-Daten)</td></tr>
+      <tr><td><code>one_signal_per_day()</code></td><td>Max 1 Long + 1 Short pro Kalendertag</td></tr>
+      <tr><td><code>one_signal_per_epoch(long_col, short_col)</code></td><td>Dedup per Epoch-Spalte</td></tr>
+      <tr><td><code>exit_when(condition)</code></td><td>Flash-Close wenn Condition True wird</td></tr>
+      <tr><td><code>build()</code></td><td>Materialisiert alle Conditions → LazyFrame</td></tr>
+    </tbody>
+  </table>
+
+  <p><code>Signal.build()</code> läuft in dieser Reihenfolge:</p>
+  <ol>
+    <li>Alle <code>FeatureDep</code>-Objekte werden dedupliziert und ausgeführt</li>
+    <li>Alle <code>.on_timeframe()</code>-Conditions werden via <code>group_by_dynamic</code> + <code>join_asof</code> aufgelöst</li>
+    <li>Signals, SL, TP, Dedup materialisieren</li>
+  </ol>
+
+
+  <!-- ─────────────────────────────────────── §7 ── -->
+  <h1>7 · Condition &amp; Sequence</h1>
+
+  <h2>Condition-Operatoren</h2>
+
+  <pre><code>cond_a &amp; cond_b        # AND — beide müssen True sein
+cond_a | cond_b        # OR  — mindestens eine muss True sein
+~cond_a                # NOT — Umkehrung
+
+# .remember_for() — hält True für N Kerzen nach dem Event
+swept = asset.wick_above(level).remember_for(bars=10)
+
+# .on_timeframe() — EVENT-Aggregation auf HTF
+# Semantisch: any(condition) über abgeschlossene tf-Periode → sticky auf 1m
+asset.swept_low().on_timeframe("1h")   # Sweep in der letzten 1h-Kerze?
+asset.breaks_above(level).on_timeframe("4h")</code></pre>
+
+  <p class="note">
+    <strong>on_timeframe() vs htf():</strong> <code>on_timeframe()</code> ist EVENT-Aggregation —
+    korrekt für Sweeps, FVGs, Breakouts. Für indikatorbasiertes Regime (RSI, Kerzenpolarität)
+    immer <code>asset.htf(tf).rsi_above()</code> / <code>asset.htf(tf).is_bullish()</code> verwenden.
+  </p>
+
+  <h2>Sequence</h2>
+  <p>
+    Erzwingt eine geordnete Abfolge von Bedingungen innerhalb von Zeitfenstern.
+    <code>within=N</code> ist der Abstand zum vorherigen Schritt — nicht die Gesamtzeit.
+    <code>at_least=K</code> erzwingt einen Mindestabstand von K Kerzen zwischen zwei Schritten.
+  </p>
+
+  <pre><code>from src.signals.sequence import Sequence
+
+setup = (
+    Sequence()
+    .then(bedingung_1, within=30)              # Schritt 1 innerhalb 30 Kerzen
+    .then(bedingung_2, within=10)              # Schritt 2 innerhalb 10 Kerzen nach Schritt 1
+    .then(bedingung_3, within=10, at_least=2)  # Schritt 3: mind. 2 Kerzen nach Schritt 2
+    .or_(alternative_zu_schritt_3)             # Alternative für letzten Schritt (OR)
+    .within_total(35)                          # Gesamtsequenz max 35 Kerzen
+    .build()                                   # → Condition
+)
+strat.enter_long_when(setup)</code></pre>
+
+
+  <!-- ─────────────────────────────────────── §8 ── -->
+  <h1>8 · Candlestick-Patterns</h1>
+
+  <p>
+    Alle Patterns rein shift-basiert auf nativen OHLC-Spalten — kein <code>prepare_features()</code> nötig.
+    Prefix-transparent: <code>Asset("btcusdt").is_inside_bar()</code> prüft <code>btcusdt_h/l/o/c</code>.
+  </p>
+
+  <h2>Einzel-Kerze</h2>
+  <table>
+    <thead><tr><th>Methode</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>is_doji(threshold=0.1)</code></td><td>Body &lt; threshold × Range</td></tr>
+      <tr><td><code>is_pin_bar_bull(wick_ratio=2.0)</code></td><td>Unterer Wick ≥ wick_ratio × Body (Hammer)</td></tr>
+      <tr><td><code>is_pin_bar_bear(wick_ratio=2.0)</code></td><td>Oberer Wick ≥ wick_ratio × Body (Shooting Star)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Zwei-Kerzen</h2>
+  <table>
+    <thead><tr><th>Methode</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>is_inside_bar()</code></td><td>Aktuelle Range vollständig innerhalb der vorherigen</td></tr>
+      <tr><td><code>is_outside_bar()</code></td><td>Aktuelle Range überspannt die vorherige vollständig</td></tr>
+      <tr><td><code>is_engulfing_bull()</code></td><td>Body-basiertes bullisches Engulfing</td></tr>
+      <tr><td><code>is_engulfing_bear()</code></td><td>Body-basiertes bärisches Engulfing</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Drei-Kerzen</h2>
+  <table>
+    <thead><tr><th>Methode</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>is_three_white_soldiers()</code></td><td>3 steigende bullische Kerzen, jede öffnet im vorherigen Body</td></tr>
+      <tr><td><code>is_three_black_crows()</code></td><td>3 fallende bärische Kerzen</td></tr>
+      <tr><td><code>is_morning_star(min_body_ratio=0.5)</code></td><td>Bärisch + Doji + Bullisch — Umkehr</td></tr>
+      <tr><td><code>is_evening_star(min_body_ratio=0.5)</code></td><td>Bullisch + Doji + Bärisch — Umkehr</td></tr>
+    </tbody>
+  </table>
+
+  <p>Via <code>asset.pattern(name)</code> — gleiche Namen ohne <code>is_</code>-Präfix:</p>
+
+  <pre><code>asset.pattern("inside_bar")
+asset.pattern("engulfing_bull").remember_for(bars=3)</code></pre>
+
+
+  <!-- ─────────────────────────────────────── §9 ── -->
+  <h1>9 · Features &amp; Indikatoren</h1>
+
+  <h2>Auto-Registrierte FeatureDeps</h2>
+  <p>
+    Folgende Indikatoren werden automatisch berechnet wenn die entsprechenden Asset-/Session-Methoden
+    aufgerufen werden — kein <code>prepare_features()</code> nötig:
+  </p>
+
+  <table>
+    <thead><tr><th>Indikator</th><th>Registriert durch</th></tr></thead>
+    <tbody>
+      <tr><td><code>vwap_daily()</code></td><td><code>above_vwap()</code>, <code>below_vwap()</code>, <code>has_bullish_bias()</code>, <code>has_bearish_bias()</code></td></tr>
+      <tr><td><code>SwingDetector.compute()</code></td><td><code>swept_high()</code>, <code>swept_low()</code></td></tr>
+      <tr><td><code>fvg_zones()</code></td><td><code>in_bull_fvg()</code>, <code>in_bear_fvg()</code> — Level-Accessors danach sicher nutzbar</td></tr>
+      <tr><td><code>MTFProcessor.resample(tf)</code></td><td><code>asset.htf(tf).is_bullish()</code>, <code>.rsi_above()</code>, <code>.rsi_below()</code></td></tr>
+      <tr><td><code>MTFProcessor.resample(tf)</code> + Break</td><td><code>asset.htf(tf).bearish_break_setup()</code> / <code>.bullish_break_setup()</code></td></tr>
+      <tr><td>Session-Compute (High/Low)</td><td><code>Session.high</code>, <code>Session.low</code>, <code>Session.range_is_wide()</code></td></tr>
+      <tr><td><code>CandleReference</code></td><td><code>highest_high_ref()</code> / <code>lowest_low_ref()</code> via <code>ref.is_fresh()</code></td></tr>
+    </tbody>
+  </table>
+
+  <h2>prepare_features() — nur noch nötig für</h2>
+
+  <pre><code>from src.indicators.swing import SwingDetector
+from src.indicators.volume_profile import volume_profile_daily
+
+def prepare_features(self, lf):
+    lf = SwingDetector.compute(lf, left=self.swing_bars, right=self.swing_bars)
+    lf = volume_profile_daily(lf)    # prev_day_vah / prev_day_val / prev_day_poc
+    return lf</code></pre>
+
+  <h2>FVG-Level-Accessors</h2>
+  <p>
+    Sobald <code>in_bull_fvg()</code> / <code>in_bear_fvg()</code> in der Entry-Bedingung steht, sind alle
+    Level-Accessors der FVG-Zone in <code>stop_loss_at()</code>, <code>take_profit_at()</code> und
+    <code>entry_at()</code> sicher nutzbar.
+  </p>
+
+  <pre><code>strat.enter_long_when(asset.in_bull_fvg() &amp; asset.is_engulfing_bull())
+strat.entry_at(long=asset.bull_fvg_midpoint)
+strat.stop_loss_at(long=asset.bull_fvg_bottom)</code></pre>
+
+  <h2>N-Candle Scanner</h2>
+
+  <pre><code>ref = asset.highest_high_ref(window=3)
+
+strat.enter_long_when(
+    asset.breaks_above(ref.price())
+    &amp; ref.is_fresh(max_bars=2)      # registriert FeatureDep
+)
+strat.stop_loss_at(long=ref.field("l"))  # sicher: Dep bereits registriert</code></pre>
+
+  <table>
+    <thead><tr><th>Methode</th><th>Rückgabe</th><th>Beschreibung</th></tr></thead>
+    <tbody>
+      <tr><td><code>.price()</code></td><td>pl.Expr</td><td>Preis-Level der Referenz-Kerze</td></tr>
+      <tr><td><code>.field("l")</code></td><td>pl.Expr</td><td>Beliebiges Feld: <code>"h"</code>, <code>"l"</code>, <code>"o"</code>, <code>"c"</code>, <code>"t"</code>, <code>"idx"</code></td></tr>
+      <tr><td><code>.is_fresh(max_bars=N)</code></td><td>Condition</td><td>Referenz-Kerze liegt max N Bars zurück</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Einzel-Bar vs. Intervall-Referenz</h2>
+
+  <pre><code>asset.high.shift(5)             # High der Kerze 5 Bars zurück
+asset.interval_high(1, 5)       # max High der Bars 1–5 zurück
+asset.interval_high(3, 7)       # versetztes Fenster: Bars 3–7 zurück</code></pre>
+
+  <p>
+    <code>interval_high(from_bar, to_bar)</code>: Fenster beginnt bei <code>from_bar</code> Bars zurück
+    (jüngste Bar), endet bei <code>to_bar</code> (älteste). Länge = <code>to_bar − from_bar + 1</code>.
+  </p>
+
+
+  <!-- ─────────────────────────────────────── §10 ── -->
+  <h1>10 · Strategie in config.yaml aktivieren</h1>
+
+  <pre><code>active_strategies:
+  - active: true
+    module_name: "src.strategy.my_strategy"
+    class_name: "MyStrategy"
+    display_name: "My Strategy"
+    primary_asset: "data/BTCUSDT"
+    context_assets:        # optional — weitere Assets als prefix_* Spalten
+      - "data/ETHUSDT"
+    session: "lo"          # null | "lo" | ["lo", "ny"]
+    params:
+      rrr: 2.5             # überschreibt PARAMS default</code></pre>
+
+</div>
+</body>
+</html>
